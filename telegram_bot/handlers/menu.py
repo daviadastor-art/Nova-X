@@ -1089,7 +1089,7 @@ async def ichancy_menu_callback(callback: CallbackQuery):
     user = await asyncio.to_thread(repo.get_user, telegram_id)
 
     if not user:
-        await callback.message.edit_text("الرجاء استخدام /start أولاً.")
+        await callback.message.edit_text("⚠️ لم نعثر على حسابك بعد. ابدأ من جديد باستخدام /start.")
         await callback.answer()
         return
 
@@ -1627,11 +1627,11 @@ async def process_deposit_currency(callback: CallbackQuery, state: FSMContext):
 async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
     gateway = callback.data.replace("dep_gate_", "")
     if gateway == 'mtn':
-        await callback.answer("طريقة MTN Cash غير متاحة حالياً.", show_alert=True)
+        await callback.answer("⚠️ طريقة MTN Cash غير متاحة حالياً. اختر وسيلة دفع أخرى.", show_alert=True)
         return
     if gateway in ('usdt_polygon', 'usdt_trc', 'usdt_bep'):
         if not oxapay.is_configured():
-            await callback.answer("الدفع الإلكتروني غير مفعّل حالياً", show_alert=True)
+            await callback.answer("⚠️ الدفع الإلكتروني غير مفعّل حالياً. يُرجى اختيار وسيلة أخرى.", show_alert=True)
             return
         await state.update_data(deposit_currency='usd', deposit_gateway=gateway, deposit_oxapay=True)
         labels = {
@@ -1962,7 +1962,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
         telegram_id = str(callback.from_user.id)
         if has_pending_transaction(telegram_id, 'deposit_bot'):
             await callback.message.answer(
-                "⏳ لديك بالفعل طلب إيداع معلق. يرجى انتظار مراجعته قبل إرسال طلب جديد.",
+                "⏳ لديك طلب إيداع قيد المراجعة بالفعل. انتظر اكتمال مراجعته قبل إرسال طلب جديد.",
                 reply_markup=get_user_menu_keyboard(callback.from_user.id)
             )
             await state.clear()
@@ -2221,7 +2221,7 @@ async def process_withdraw_currency(callback: CallbackQuery, state: FSMContext):
 async def process_withdraw_gateway(callback: CallbackQuery, state: FSMContext):
     gateway = callback.data.replace("wit_gate_", "")
     if gateway == 'mtn':
-        await callback.answer("طريقة MTN Cash غير متاحة حالياً.", show_alert=True)
+        await callback.answer("⚠️ طريقة MTN Cash غير متاحة حالياً. اختر وسيلة دفع أخرى.", show_alert=True)
         return
     await state.update_data(withdraw_gateway=gateway)
 
@@ -2415,7 +2415,7 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
         reason = atomic_result.get('reason')
         if reason == 'pending':
             await callback.message.answer(
-                "⏳ لديك بالفعل طلب سحب قيد المراجعة. لا يمكن إرسال طلب جديد الآن.",
+                "⏳ لديك طلب سحب قيد المراجعة بالفعل. انتظر اكتمال مراجعته قبل إرسال طلب جديد.",
                 reply_markup=get_user_menu_keyboard(callback.from_user.id)
             )
         elif reason == 'insufficient':
@@ -2538,7 +2538,7 @@ async def copy_usd_callback(callback: CallbackQuery):
 @router.callback_query(F.data == "cancel_my_withdraw", BotStates.confirming_withdraw)
 async def cancel_withdraw_callback(callback: CallbackQuery, state: FSMContext):
     await callback.message.edit_text("⛔ <b>تم إلغاء طلب السحب.</b>", reply_markup=get_user_menu_keyboard(callback.from_user.id), parse_mode="HTML")
-    await callback.answer("تم الإلغاء.")
+    await callback.answer("✅ تم إلغاء طلب السحب.")
     await state.clear()
 
 
@@ -3382,7 +3382,7 @@ async def withdraw_game_acc_callback(callback: CallbackQuery, state: FSMContext)
     telegram_id = str(callback.from_user.id)
     user = await asyncio.to_thread(repo.get_user, telegram_id)
     if not user:
-        await callback.message.edit_text("الرجاء استخدام /start أولاً.")
+        await callback.message.edit_text("⚠️ لم نعثر على حسابك بعد. ابدأ من جديد باستخدام /start.")
         await callback.answer()
         return
 
@@ -3549,7 +3549,7 @@ async def referral_menu_callback(callback: CallbackQuery):
     telegram_id = str(callback.from_user.id)
     user = await asyncio.to_thread(repo.get_user, telegram_id)
     if not user:
-        await callback.message.edit_text("الرجاء استخدام /start أولاً.")
+        await callback.message.edit_text("⚠️ لم نعثر على حسابك بعد. ابدأ من جديد باستخدام /start.")
         await callback.answer()
         return
 

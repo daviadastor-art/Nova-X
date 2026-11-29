@@ -254,7 +254,7 @@ async def force_subscription_check_callback(callback: CallbackQuery):
     telegram_id = str(callback.from_user.id)
     invalidate_subscription_cache(telegram_id)
     if not await is_force_subscribed(callback.bot, telegram_id):
-        await callback.answer("لم يتم العثور على اشتراكك بعد. اشترك ثم حاول مرة أخرى.", show_alert=True)
+        await callback.answer("⚠️ لم نتأكد من اشتراكك بعد. اشترك بالقناة ثم أعد المحاولة.", show_alert=True)
         return
 
     user = await asyncio.to_thread(repo.get_user, telegram_id)

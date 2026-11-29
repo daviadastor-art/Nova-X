@@ -104,7 +104,8 @@ def start_captcha(telegram_id: str) -> dict:
         'revealed': False,
     }
     _captcha_state[tid] = state
-    logger.info(f"🔐 Captcha started for {tid}: code={code}")
+    # Never expose the verification secret in application logs.
+    logger.info("🔐 Captcha started for %s", tid)
     return state
 
 

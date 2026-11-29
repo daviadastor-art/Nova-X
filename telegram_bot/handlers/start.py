@@ -16,7 +16,6 @@ from telegram_bot.keyboards.inline import (
     get_terms_keyboard,
     get_captcha_keyboard,
     get_captcha_revealed_keyboard,
-    get_ai_assistant_keyboard,
 )
 from telegram_bot.middlewares.terms_check import (
     get_terms_text,
@@ -31,6 +30,31 @@ logger = logging.getLogger(__name__)
 
 class AIAssistantState(StatesGroup):
     waiting_for_question = State()
+
+
+def get_ai_action_keyboard(question: str):
+    """Offer one safe, relevant next step after the assistant's answer."""
+    from telegram_bot.keyboards.premium import premium_button
+
+    text = question.casefold()
+    actions = (
+        (("شحن البوت", "شحن رصيد البوت", "رصيد البوت", "إيداع البوت", "اشحن البوت"),
+         "deposit_bot", "⚡ شحن رصيد البوت"),
+        (("شحن ichancy", "شحن حساب ichancy", "اشحن حساب ichancy", "شحن i chancy", "اشحن اللعبة", "شحن اللعبة", "إيداع اللعبة"),
+         "deposit_game_acc", "🎮 شحن حساب iChancy"),
+        (("سحب من البوت", "اسحب من البوت", "سحب رصيد البوت"),
+         "withdraw_bot", "📤 سحب رصيد البوت"),
+        (("سحب من ichancy", "سحب اللعبة", "اسحب من اللعبة"),
+         "withdraw_game_acc", "📤 سحب من iChancy"),
+        (("إنشاء حساب", "حساب جديد", "سجل حساب", "تسجيل حساب"),
+         "create_ichancy_account", "🌟 إنشاء حساب iChancy"),
+    )
+    for phrases, callback_data, label in actions:
+        if any(phrase in text for phrase in phrases):
+            return InlineKeyboardMarkup(inline_keyboard=[[
+                premium_button(text=label, callback_data=callback_data)
+            ]])
+    return None
 
 # 🛠️ إصلاح: قائمة الأدمن مع التسامح مع عدم وجود ADMIN_IDS في الإعدادات
 ADMIN_IDS = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
@@ -440,37 +464,30 @@ async def ai_assistant_open_callback(callback: CallbackQuery, state: FSMContext)
     await state.set_state(AIAssistantState.waiting_for_question)
 
     text = (
-        "🤖 <b>المساعد الذكي</b>\n\n"
-        "مرحباً! أنا مساعدك الذكي في بوت Jude Robert.\n"
-        "اسألني أي سؤال حول البوت وخدماته:\n\n"
-        "• كيف أشحن رصيدي؟\n• كيف أسحب من iChancy؟\n• ما هي عجلة الحظ؟\n• كيف تعمل الإحالات؟\n\n"
-        "✍️ اكتب سؤالك الآن، وسأجيبك فوراً."
+        "<b>أهلاً فيك، أنا المساعد الذكي وجاهز أساعدك بأي وقت! 🤖✨</b>\n\n"
+        "اكتب لي طلبك بطريقتك وبكلماتك العادية، سواء بدك:\n"
+        "▫️ إيداع أو سحب رصيد\n"
+        "▫️ شحن حساب iChancy\n"
+        "▫️ إنشاء حساب جديد، أو حتى تسأل أي سؤال ببالك.\n\n"
+        "🔒 <b>اطمئن على حسابك:</b> ما رح يتنفّذ أي إجراء مالي إلا بعد ما تراجعه "
+        "وتضغط على زر التأكيد بنفسك.\n\n"
+        "💬 اكتب سؤالك أو طلبك الآن."
     )
     try:
-        await callback.message.edit_text(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
+        await callback.message.edit_text(
+            text,
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[]),
+            parse_mode="HTML",
+        )
     except Exception:
-        await callback.message.answer(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
+        try:
+            await callback.message.edit_reply_markup(
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[])
+            )
+        except Exception:
+            pass
+        await callback.message.answer(text, parse_mode="HTML")
     await callback.answer("🤖 المساعد الذكي جاهز!")
-
-
-@router.callback_query(F.data == "ai_assistant_clear")
-async def ai_assistant_clear_callback(callback: CallbackQuery, state: FSMContext):
-    """مسح محادثة المساعد الذكي."""
-    telegram_id = str(callback.from_user.id)
-    from telegram_bot.ai_assistant import clear_conversation
-
-    clear_conversation(telegram_id)
-    await state.set_state(AIAssistantState.waiting_for_question)
-
-    text = (
-        "🤖 <b>تم مسح المحادثة.</b>\n\n"
-        "اكتب سؤالك الجديد الآن."
-    )
-    try:
-        await callback.message.edit_text(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
-    except Exception:
-        await callback.message.answer(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
-    await callback.answer("🧹 تم مسح المحادثة.")
 
 
 @router.message(AIAssistantState.waiting_for_question)
@@ -487,7 +504,7 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
         await state.clear()
         return
 
-    from telegram_bot.ai_assistant import ask_groq, get_conversation, add_to_conversation
+    from telegram_bot.ai_assistant import ask_groq, get_conversation
 
     # إظهار مؤشر "كتابة..."
     await message.answer_chat_action(action="typing")
@@ -496,19 +513,17 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
     history = get_conversation(telegram_id)
     answer = await ask_groq(question, conversation_history=history)
 
-    # حفظ في سجل المحادثة
-    add_to_conversation(telegram_id, 'user', question)
-    add_to_conversation(telegram_id, 'assistant', answer)
-
-    # إرسال الإجابة مع لوحة الأزرار
+    # Answer exactly one question per opening; show only an intent-matched action.
+    await state.clear()
+    action_keyboard = get_ai_action_keyboard(question)
     try:
         await message.answer(
-            f"🤖 <b>المساعد الذكي:</b>\n\n{html.escape(answer)}",
-            reply_markup=get_ai_assistant_keyboard(),
+            f"🤖 <b>المساعد الذكي</b>\n\n{html.escape(answer)}",
+            reply_markup=action_keyboard,
             parse_mode="HTML"
         )
     except Exception:
         await message.answer(
             f"🤖 المساعد الذكي:\n\n{answer}",
-            reply_markup=get_ai_assistant_keyboard()
+            reply_markup=action_keyboard
         )

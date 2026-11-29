@@ -1,0 +1,41 @@
+import unittest
+from unittest.mock import patch
+
+from telegram_bot.handlers.start import get_ai_action_keyboard
+from telegram_bot.middlewares.captcha import start_captcha
+from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
+
+
+class AIAssistantExperienceTests(unittest.TestCase):
+    def test_bot_top_up_question_gets_only_the_matching_action(self):
+        keyboard = get_ai_action_keyboard("بدي اشحن البوت")
+        self.assertIsNotNone(keyboard)
+        self.assertEqual(len(keyboard.inline_keyboard), 1)
+        self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, "deposit_bot")
+
+    def test_ichancy_top_up_question_gets_game_action(self):
+        keyboard = get_ai_action_keyboard("بدي اشحن حساب iChancy")
+        self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, "deposit_game_acc")
+
+    def test_ichancy_registration_question_gets_registration_action(self):
+        keyboard = get_ai_action_keyboard("بدي إنشاء حساب iChancy")
+        self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, "create_ichancy_account")
+
+    def test_general_question_gets_no_action_button(self):
+        self.assertIsNone(get_ai_action_keyboard("شو هي عجلة الحظ؟"))
+
+    def test_captcha_prompt_has_clear_security_instructions(self):
+        start_captcha("test-captcha-prompt")
+        prompt = get_captcha_prompt_text("test-captcha-prompt")
+        self.assertIn("خطوة أمان لحماية حسابك", prompt)
+        self.assertIn("إظهار رمز التحقق", prompt)
+        self.assertNotIn("<code><code>", prompt)
+
+    def test_captcha_secret_is_not_written_to_logs(self):
+        with self.assertLogs("telegram_bot.middlewares.captcha", level="INFO") as captured:
+            captcha = start_captcha("test-captcha-log")
+        self.assertNotIn(captcha["code"], "\n".join(captured.output))
+
+
+if __name__ == "__main__":
+    unittest.main()

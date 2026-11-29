@@ -14,26 +14,16 @@ def get_terms_keyboard():
 
 
 def get_captcha_keyboard():
-    from telegram_bot.keyboards.premium import PREMIUM_EMOJI
     keyboard = [
-        [premium_button(text="👁️ اضغط لإظهار الكود", callback_data="captcha_reveal")],
-        [premium_button(text="🔄 كود جديد", callback_data="captcha_refresh")],
+        [premium_button(text="👁️ إظهار رمز التحقق", callback_data="captcha_reveal")],
+        [premium_button(text="🔄 إنشاء رمز جديد", callback_data="captcha_refresh")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 def get_captcha_revealed_keyboard():
     keyboard = [
-        [premium_button(text="🔄 كود جديد", callback_data="captcha_refresh")],
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=keyboard)
-
-
-def get_ai_assistant_keyboard():
-    keyboard = [
-        [premium_button(text="💬 اسأل المساعد الذكي", callback_data="ai_assistant_open")],
-        [premium_button(text="🧹 مسح المحادثة", callback_data="ai_assistant_clear")],
-        [premium_button(text="🏡 العودة للقائمة الرئيسية", callback_data="back_to_main_menu")],
+        [premium_button(text="🔄 إنشاء رمز جديد", callback_data="captcha_refresh")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 

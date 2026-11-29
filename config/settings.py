@@ -150,3 +150,8 @@ FORCE_SUBSCRIPTION_NEGATIVE_CACHE_TTL_SECONDS = int(os.getenv('FORCE_SUBSCRIPTIO
 VERIFY_ICHANCY_TRANSFER = os.getenv('VERIFY_ICHANCY_TRANSFER', 'true').lower() == 'true'
 ICHANCY_TRANSFER_VERIFY_ATTEMPTS = int(os.getenv('ICHANCY_TRANSFER_VERIFY_ATTEMPTS', '2'))
 ICHANCY_TRANSFER_VERIFY_DELAY_SECONDS = float(os.getenv('ICHANCY_TRANSFER_VERIFY_DELAY_SECONDS', '0.25'))
+
+# 🤖 المساعد الذكي — Groq AI
+GROQ_API_KEY = os.getenv('GROQ_API_KEY', '').strip()
+GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
+GROQ_API_URL = os.getenv('GROQ_API_URL', 'https://api.groq.com/openai/v1/chat/completions')

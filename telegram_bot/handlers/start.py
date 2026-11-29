@@ -137,6 +137,7 @@ async def show_main_menu(message: Message, user_id, edit: bool = False, user_rec
     # لوسوم الإيموجيات المخصصة.
     text = (
         "✨ <b>أهلاً بك في Jude Robert</b>\n"
+        "\n"
         "حسابك وخدماتك في مكان واحد — اختر ما تحتاجه من القائمة أدناه.\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "💰 <b>الأرصدة</b>\n"
@@ -230,8 +231,9 @@ async def accept_terms_callback(callback: CallbackQuery):
 async def reject_terms_callback(callback: CallbackQuery):
     """عند رفض الشروط."""
     await callback.message.edit_text(
-        "⛔ <b>تم رفض الشروط.</b>\n\nلا يمكنك استخدام البوت دون الموافقة على الشروط.\n"
-        "للمحاولة مجدداً اضغط على /start",
+        "⛔ <b>ما وافقت على الشروط</b>\n\n"
+        "ما فيك تستخدم البوت قبل الموافقة على الشروط.\n\n"
+        "🔁 <b>بدك تعيد المحاولة؟</b> اضغط على /start.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
             premium_button(text="🔁 المحاولة مجدداً", callback_data="show_terms_only")
@@ -254,7 +256,7 @@ async def force_subscription_check_callback(callback: CallbackQuery):
     telegram_id = str(callback.from_user.id)
     invalidate_subscription_cache(telegram_id)
     if not await is_force_subscribed(callback.bot, telegram_id):
-        await callback.answer("⚠️ لم نتأكد من اشتراكك بعد. اشترك بالقناة ثم أعد المحاولة.", show_alert=True)
+        await callback.answer("⚠️ ما تأكد اشتراكك بعد. اشترك بالقناة وحاول من جديد.", show_alert=True)
         return
 
     user = await asyncio.to_thread(repo.get_user, telegram_id)
@@ -266,7 +268,7 @@ async def force_subscription_check_callback(callback: CallbackQuery):
             reply_markup=get_terms_keyboard(),
             parse_mode='HTML',
         )
-    await callback.answer("✅ تم التحقق من اشتراكك بنجاح")
+    await callback.answer("✅ تم التأكد من اشتراكك بنجاح.")
 
 
 # ================================================================
@@ -313,8 +315,10 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
             locked, wait = _is_captcha_locked(telegram_id)
             if locked:
                 await message.answer(
-                    f"⏳ <b>استنفدت محاولات التحقق المسموح بها.</b>\n\n"
-                    f"انتظر <code>{wait}</code> ثانية، ثم اضغط «🔄 إنشاء رمز جديد».",
+                    f"⏳ <b>محاولات التحقق خلصت</b>\n\n"
+                    f"وصلت للحد المتاح من المحاولات.\n"
+                    f"• انتظر <code>{html.escape(str(wait))}</code> ثانية\n\n"
+                    "🔄 بعد الانتظار، اضغط «إنشاء رمز جديد» للمتابعة.",
                     reply_markup=get_captcha_revealed_keyboard(),
                     parse_mode="HTML"
                 )
@@ -362,8 +366,10 @@ async def cmd_delete(message: Message):
         premium_button(text="⛔ إلغاء", callback_data="delete_cancel"),
     ]])
     await message.answer(
-        "🚧 <b>هل أنت متأكد من حذف حسابك؟</b>\n\n"
-        "سيتم حذف جميع بياناتك وأرصدتك ومعاملاتك نهائياً ولا يمكن التراجع.",
+        "⚠️ <b>تأكيد حذف الحساب</b>\n\n"
+        "حذف الحساب إجراء نهائي وما في إمكانية للتراجع.\n"
+        "• رح تنحذف كل بياناتك وأرصدتك ومعاملاتك.\n\n"
+        "👇 اختار إذا بدك تكمل أو تلغي:",
         reply_markup=keyboard,
         parse_mode="HTML"
     )
@@ -377,16 +383,18 @@ async def delete_confirm_callback(callback: CallbackQuery):
     from telegram_bot.middlewares.terms_check import invalidate_terms_cache
     invalidate_terms_cache(telegram_id)
     await callback.message.edit_text(
-        "🧹 <b>تم حذف حسابك بنجاح.</b>\n\nللبدء من جديد اضغط على /start",
+        "✅ <b>تم حذف حسابك</b>\n\n"
+        "انحذفت بيانات الحساب وأرصدته ومعاملاته.\n\n"
+        "🌱 إذا بدك تبدأ من جديد، اضغط على /start.",
         parse_mode="HTML"
     )
-    await callback.answer("تم حذف الحساب.")
+    await callback.answer("✅ تم حذف الحساب.")
 
 
 @router.callback_query(F.data == "delete_cancel")
 async def delete_cancel_callback(callback: CallbackQuery):
     await show_main_menu(callback.message, callback.from_user.id, edit=True)
-    await callback.answer("تم الإلغاء.")
+    await callback.answer("↩️ تم الإلغاء.")
 
 
 # ================================================================
@@ -434,7 +442,7 @@ async def captcha_reveal_callback(callback: CallbackQuery):
         await callback.message.edit_text(prompt, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
     except Exception:
         pass
-    await callback.answer("👁️ ظهر رمز التحقق؛ أرسله هنا كما هو.")
+    await callback.answer("👁️ ظهر الرمز؛ ابعته هون متل ما هو.")
 
 
 @router.callback_query(F.data == "captcha_refresh")
@@ -450,7 +458,7 @@ async def captcha_refresh_callback(callback: CallbackQuery):
         await callback.message.edit_text(prompt, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
     except Exception:
         pass
-    await callback.answer("🔄 تم إنشاء رمز تحقق جديد.")
+    await callback.answer("🔄 صار عندك رمز تحقق جديد.")
 
 
 # ================================================================
@@ -469,14 +477,14 @@ async def ai_assistant_open_callback(callback: CallbackQuery, state: FSMContext)
     await state.set_state(AIAssistantState.waiting_for_question)
 
     text = (
-        "<b>أهلاً فيك، أنا المساعد الذكي وجاهز أساعدك بأي وقت! 🤖✨</b>\n\n"
-        "اكتب لي طلبك بطريقتك وبكلماتك العادية، سواء بدك:\n"
-        "▫️ إيداع أو سحب رصيد\n"
-        "▫️ شحن حساب iChancy\n"
-        "▫️ إنشاء حساب جديد، أو حتى تسأل أي سؤال ببالك.\n\n"
-        "🔒 <b>اطمئن على حسابك:</b> ما رح يتنفّذ أي إجراء مالي إلا بعد ما تراجعه "
-        "وتضغط على زر التأكيد بنفسك.\n\n"
-        "💬 اكتب سؤالك أو طلبك الآن."
+        "🤖 <b>أهلاً فيك بالمساعد الذكي!</b>\n\n"
+        "اكتب طلبك بأسلوبك، والمساعد بيساعدك بهالخدمات:\n"
+        "• إيداع أو سحب رصيد\n"
+        "• شحن حساب iChancy\n"
+        "• إنشاء حساب جديد أو الإجابة عن أسئلتك\n\n"
+        "🔒 <b>لأمان حسابك:</b> ما رح يتنفّذ أي إجراء مالي قبل ما تراجعه "
+        "وتضغط بنفسك على زر التأكيد.\n\n"
+        "💬 اكتب سؤالك أو طلبك هون للمتابعة."
     )
     try:
         await callback.message.edit_text(
@@ -492,7 +500,7 @@ async def ai_assistant_open_callback(callback: CallbackQuery, state: FSMContext)
         except Exception:
             pass
         await callback.message.answer(text, parse_mode="HTML")
-    await callback.answer("🤖 المساعد الذكي جاهز!")
+    await callback.answer("🤖 المساعد جاهز، اكتب سؤالك!")
 
 
 @router.message(AIAssistantState.waiting_for_question)
@@ -518,7 +526,7 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
     if not GROQ_API_KEY:
         await state.clear()
         await message.answer(
-            f"🤖 <b>المساعد الذكي</b>\n\n{html.escape(AI_UNAVAILABLE_MESSAGE)}",
+            html.escape(AI_UNAVAILABLE_MESSAGE),
             parse_mode="HTML",
         )
         return
@@ -545,12 +553,13 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
     )
     try:
         await message.answer(
-            f"🤖 <b>المساعد الذكي</b>\n\n{html.escape(answer)}",
+            f"🤖 <b>ردّ المساعد الذكي</b>\n\n"
+            f"هاي الإجابة على طلبك:\n\n{html.escape(answer)}",
             reply_markup=action_keyboard,
             parse_mode="HTML"
         )
     except Exception:
         await message.answer(
-            f"🤖 المساعد الذكي:\n\n{answer}",
+            f"🤖 ردّ المساعد الذكي\n\nهاي الإجابة على طلبك:\n\n{answer}",
             reply_markup=action_keyboard
         )

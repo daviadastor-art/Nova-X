@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 import time
 from aiogram import BaseMiddleware
@@ -105,25 +106,24 @@ def get_force_subscription_keyboard():
 def get_force_subscription_text() -> str:
     return (
         f'<tg-emoji emoji-id="{PREMIUM_EMOJI["security"]}">🔒</tg-emoji> '
-        '<b>الاشتراك في القناة مطلوب</b>\n\n'
-        'للاستفادة من خدمات <b>Jude Robert</b>، يُرجى الاشتراك في القناة الرسمية أولاً.\n'
-        'بعد الاشتراك، اضغط زر التحقق لتفعيل استخدام البوت لحسابك.\n\n'
+        '<b>الاشتراك بالقناة مطلوب</b>\n\n'
+        'للاستفادة من خدمات <b>Jude Robert</b>، اشترك بالقناة الرسمية أولاً.\n\n'
+        '• اضغط <b>اشترك بالقناة الآن</b>.\n'
+        '• بعد الاشتراك، اضغط <b>تحقق من الاشتراك</b>.\n\n'
         f'<tg-emoji emoji-id="{PREMIUM_EMOJI["info"]}">ℹ️</tg-emoji> '
-        '<i>إن لم يظهر الاشتراك مباشرةً، انتظر بضع ثوانٍ ثم أعد التحقق.</i>'
+        '<i>إذا ما ظهر الاشتراك مباشرةً، انتظر شوي وأعد التحقق.</i>'
     )
 
 
 def get_terms_text() -> str:
     return (
-        "📜 <b>الشروط والأحكام</b>\n"
-        "━━━━━━━━━━━━━━\n\n"
-        "يرجى قراءة البنود التالية والموافقة عليها قبل استخدام البوت:\n\n"
-        "١️⃣ <b>الموافقة:</b> بالموافقة، تقر بأنك قرأت هذه الشروط وتقبلها كاملةً.\n"
-        "٢️⃣ <b>وسائل الدفع:</b> يُمنع تبديل وسائل الشحن والسحب بقصد التلاعب.\n"
-        "٣️⃣ <b>أرباح الإحالات:</b> تُحتسب بعد تسجيل ٣ إحالات نشطة.\n"
-        "٤️⃣ <b>مكافحة الاحتيال:</b> قد تؤدي محاولات الاحتيال أو التلاعب إلى حظر الحساب ومصادرة الرصيد.\n\n"
-        "━━━━━━━━━━━━━━\n"
-        "✅ بالمتابعة بعد الموافقة، تؤكد اطلاعك على الشروط وقبولك بها."
+        "📜 <b>قبل ما تبلّش، راجع الشروط</b>\n\n"
+        "يرجى قراءة البنود والموافقة عليها قبل استخدام البوت:\n\n"
+        "• ✅ <b>الموافقة:</b> بالموافقة، بتأكد إنك قرأت الشروط وقبلتها كاملةً.\n\n"
+        "• 💳 <b>وسائل الدفع:</b> ممنوع تبديل وسائل الشحن والسحب بقصد التلاعب.\n\n"
+        "• 👥 <b>أرباح الإحالات:</b> تُحتسب بعد تسجيل ٣ إحالات نشطة.\n\n"
+        "• 🛡️ <b>مكافحة الاحتيال:</b> محاولات الاحتيال أو التلاعب ممكن تؤدي لحظر الحساب ومصادرة الرصيد.\n\n"
+        "✅ <b>للمتابعة:</b> وافق على الشروط لتأكيد اطلاعك عليها وقبولك بها."
     )
 
 
@@ -133,14 +133,13 @@ def get_captcha_prompt_text(telegram_id: str) -> str:
     masked = get_masked_display(telegram_id)
     code_display = masked if masked else '▰▰▰▰'
     return (
-        "🛡️ <b>خطوة أمان لحماية حسابك</b>\n"
-        "━━━━━━━━━━━━━━\n\n"
-        f"🔐 <b>رمز التحقق:</b> {code_display}\n\n"
-        "اضغط <b>إظهار رمز التحقق</b>، ثم أرسله في هذه المحادثة كما يظهر.\n"
-        "🔠 يتكوّن الرمز من ٣ أرقام وحرف لاتيني؛ تُقبل الأحرف الصغيرة والأرقام العربية.\n\n"
-        "⏱️ صلاحية الرمز ٥ دقائق، والحد الأقصى ٣ محاولات خلال الدقيقة.\n"
-        "━━━━━━━━━━━━━━\n"
-        "✨ يُجرى هذا التحقق مرة واحدة لتعزيز أمان حسابك."
+        "🛡️ <b>خطوة أمان لحماية حسابك</b>\n\n"
+        f"🔐 <b>رمز التحقق:</b> {html.escape(str(code_display))}\n\n"
+        "• اضغط <b>إظهار رمز التحقق</b>، وبعدها أرسل الرمز هون تماماً مثل ما ظاهر.\n"
+        "• الرمز مكوّن من ٣ أرقام وحرف لاتيني؛ الأحرف الصغيرة والأرقام العربية مقبولة.\n\n"
+        "⏱️ <b>الصلاحية:</b> ٥ دقائق.\n"
+        "⚠️ <b>المحاولات:</b> ٣ محاولات خلال الدقيقة.\n\n"
+        "✨ هالتحقق بيصير مرة وحدة لتعزيز أمان حسابك."
     )
 
 
@@ -167,15 +166,20 @@ class TermsCheckMiddleware(BaseMiddleware):
         cached_status = _user_status_cache.get(telegram_id)
         if cached_status and cached_status[2] > time.time():
             if cached_status[0]:
-                blocked_text = '⛔ حسابك محظور حالياً. إذا كنت تعتقد أن ذلك حدث بالخطأ، يُرجى التواصل مع الدعم.'
+                blocked_text = (
+                    '⛔ <b>الحساب محظور حالياً</b>\n\n'
+                    'ما فيك تستخدم خدمات البوت بهالحالة.\n\n'
+                    '• الحالة: الحساب محظور.\n\n'
+                    '📩 <b>إذا بتعتقد إن الحظر صار بالغلط، تواصل مع الدعم.</b>'
+                )
                 if isinstance(event, Message):
-                    await event.answer(blocked_text)
+                    await event.answer(blocked_text, parse_mode='HTML')
                 elif isinstance(event, CallbackQuery):
                     try:
-                        await event.message.edit_text(blocked_text, reply_markup=None)
+                        await event.message.edit_text(blocked_text, reply_markup=None, parse_mode='HTML')
                     except Exception:
                         pass
-                    await event.answer('⛔ حسابك محظور حالياً.', show_alert=True)
+                    await event.answer('⛔ حسابك محظور حالياً. تواصل مع الدعم إذا كان الحظر بالغلط.', show_alert=True)
                 return
             if cached_status[1] and _terms_accepted_cache.get(telegram_id, 0) > time.time():
                 data['terms_user'] = None
@@ -183,15 +187,20 @@ class TermsCheckMiddleware(BaseMiddleware):
 
         db_user = await asyncio.to_thread(repo.get_user, telegram_id)
         if db_user and db_user.get('is_banned'):
-            blocked_text = '⛔ حسابك محظور حالياً. إذا كنت تعتقد أن ذلك حدث بالخطأ، يُرجى التواصل مع الدعم.'
+            blocked_text = (
+                '⛔ <b>الحساب محظور حالياً</b>\n\n'
+                'ما فيك تستخدم خدمات البوت بهالحالة.\n\n'
+                '• الحالة: الحساب محظور.\n\n'
+                '📩 <b>إذا بتعتقد إن الحظر صار بالغلط، تواصل مع الدعم.</b>'
+            )
             if isinstance(event, Message):
-                await event.answer(blocked_text)
+                await event.answer(blocked_text, parse_mode='HTML')
             elif isinstance(event, CallbackQuery):
                 try:
-                    await event.message.edit_text(blocked_text, reply_markup=None)
+                    await event.message.edit_text(blocked_text, reply_markup=None, parse_mode='HTML')
                 except Exception:
                     pass
-                await event.answer('⛔ حسابك محظور حالياً.', show_alert=True)
+                await event.answer('⛔ حسابك محظور حالياً. تواصل مع الدعم إذا كان الحظر بالغلط.', show_alert=True)
             return
         if db_user:
             _user_status_cache[telegram_id] = (
@@ -212,7 +221,7 @@ class TermsCheckMiddleware(BaseMiddleware):
                         await event.answer(prompt, reply_markup=keyboard, parse_mode='HTML')
                     elif isinstance(event, CallbackQuery):
                         await event.message.answer(prompt, reply_markup=keyboard, parse_mode='HTML')
-                        await event.answer('اشترك في القناة أولاً، ثم اضغط «تحقق من الاشتراك».', show_alert=True)
+                        await event.answer('📢 اشترك بالقناة، ثم اضغط «تحقق من الاشتراك».', show_alert=True)
                     return
 
         # إنشاء سجل المستخدم بعد اجتياز فحص الحظر والاشتراك.
@@ -265,7 +274,8 @@ class TermsCheckMiddleware(BaseMiddleware):
                     # تجاهل الرسائل الطويلة جداً
                     if len(text_input) > 20:
                         await event.answer(
-                            "🔐 يُرجى إدخال رمز التحقق المكوّن من ٣ أرقام وحرف لاتيني.",
+                            "🔐 <b>صيغة رمز التحقق</b>\n\n"
+                            "لازم يكون الرمز من ٣ أرقام وحرف لاتيني.",
                             reply_markup=get_captcha_keyboard(),
                             parse_mode="HTML"
                         )
@@ -280,7 +290,9 @@ class TermsCheckMiddleware(BaseMiddleware):
                     if result.get('ok'):
                         # نجح → اعرض الشروط
                         await event.answer(
-                            "✅ <b>تم التحقق بنجاح</b>\n\nيمكنك الآن الموافقة على الشروط للمتابعة.",
+                            "✅ <b>تم التحقق بنجاح</b>\n\n"
+                            "• الخطوة التالية: راجع الشروط ووافق عليها للمتابعة.\n\n"
+                            "📜 <b>موافقتك مطلوبة قبل استخدام البوت.</b>",
                             reply_markup=get_terms_keyboard(),
                             parse_mode="HTML"
                         )
@@ -290,8 +302,10 @@ class TermsCheckMiddleware(BaseMiddleware):
                     if reason == 'locked':
                         wait = result.get('wait', 60)
                         await event.answer(
-                            f"⏳ <b>استنفدت المحاولات الثلاث المسموح بها.</b>\n\n"
-                            f"انتظر <code>{wait}</code> ثانية، ثم اضغط «🔄 إنشاء رمز جديد».",
+                            f"⏳ <b>وصلت للحد المسموح من المحاولات</b>\n\n"
+                            f"• عدد المحاولات المسموح: ٣.\n"
+                            f"• مدة الانتظار: <code>{html.escape(str(wait))}</code> ثانية.\n\n"
+                            "🔄 <b>بعد انتهاء المهلة، اضغط «إنشاء رمز جديد».</b>",
                             reply_markup=get_captcha_revealed_keyboard(),
                             parse_mode="HTML"
                         )
@@ -299,7 +313,9 @@ class TermsCheckMiddleware(BaseMiddleware):
                     if reason == 'expired':
                         regenerate_captcha(telegram_id)
                         await event.answer(
-                            "⏳ <b>انتهت صلاحية الرمز.</b>\n\nأُنشئ رمز جديد؛ اضغط «👁️ إظهار رمز التحقق» لعرضه.",
+                            "⏳ <b>انتهت صلاحية الرمز</b>\n\n"
+                            "✨ جهّزنا رمزاً جديداً.\n\n"
+                            "👁️ <b>اضغط «إظهار رمز التحقق» لعرضه.</b>",
                             reply_markup=get_captcha_keyboard(),
                             parse_mode="HTML"
                         )
@@ -308,15 +324,18 @@ class TermsCheckMiddleware(BaseMiddleware):
                         left = result.get('attempts_left', 0)
                         if left > 0:
                             await event.answer(
-                                f"❌ <b>الرمز غير صحيح.</b>\n\nمتبقي لك <code>{left}</code> محاولات خلال هذه الدقيقة.",
+                                f"❌ <b>الرمز مو صحيح</b>\n\n"
+                                f"• المحاولات المتبقية خلال هالدقيقة: <code>{html.escape(str(left))}</code>.\n\n"
+                                "🔐 <b>تأكد من الرمز وحاول مرة تانية.</b>",
                                 reply_markup=get_captcha_keyboard(),
                                 parse_mode="HTML"
                             )
                         else:
                             wait = result.get('wait', 60)
                             await event.answer(
-                                f"⏳ <b>استنفدت المحاولات المسموح بها.</b>\n\n"
-                                f"انتظر <code>{wait}</code> ثانية، ثم اضغط «🔄 إنشاء رمز جديد».",
+                                f"⏳ <b>وصلت للحد المسموح من المحاولات</b>\n\n"
+                                f"• مدة الانتظار: <code>{html.escape(str(wait))}</code> ثانية.\n\n"
+                                "🔄 <b>بعد انتهاء المهلة، اضغط «إنشاء رمز جديد».</b>",
                                 reply_markup=get_captcha_revealed_keyboard(),
                                 parse_mode="HTML"
                             )
@@ -331,14 +350,15 @@ class TermsCheckMiddleware(BaseMiddleware):
                 locked, wait = is_captcha_locked(telegram_id)
                 if locked:
                     lock_text = (
-                        f"⏳ <b>استنفدت المحاولات المسموح بها.</b>\n\n"
-                        f"انتظر <code>{wait}</code> ثانية، ثم اضغط «🔄 إنشاء رمز جديد» للحصول على رمز جديد."
+                        f"⏳ <b>وصلت للحد المسموح من المحاولات</b>\n\n"
+                        f"• مدة الانتظار: <code>{html.escape(str(wait))}</code> ثانية.\n\n"
+                        "🔄 <b>بعد انتهاء المهلة، اضغط «إنشاء رمز جديد» للحصول على رمز جديد.</b>"
                     )
                     if isinstance(event, Message):
                         await event.answer(lock_text, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
                     elif isinstance(event, CallbackQuery):
                         await event.message.answer(lock_text, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
-                        await event.answer("انتظر انتهاء القفل.", show_alert=True)
+                        await event.answer("⏳ انتظر انتهاء المهلة، ثم جرّب من جديد.", show_alert=True)
                     return
 
                 captcha_text = get_captcha_prompt_text(telegram_id)
@@ -346,7 +366,7 @@ class TermsCheckMiddleware(BaseMiddleware):
                     await event.answer(captcha_text, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
                 elif isinstance(event, CallbackQuery):
                     await event.message.answer(captcha_text, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
-                    await event.answer("يُرجى إكمال التحقق الأمني أولاً.", show_alert=True)
+                    await event.answer("🛡️ كمّل التحقق الأمني أولاً.", show_alert=True)
                 return
 
             terms_text = get_terms_text()
@@ -355,7 +375,7 @@ class TermsCheckMiddleware(BaseMiddleware):
                 await event.answer(terms_text, reply_markup=get_terms_keyboard(), parse_mode="HTML")
             elif isinstance(event, CallbackQuery):
                 await event.message.answer(terms_text, reply_markup=get_terms_keyboard(), parse_mode="HTML")
-                await event.answer("يُرجى الموافقة على الشروط أولاً.", show_alert=True)
+                await event.answer("📜 وافق على الشروط أولاً للمتابعة.", show_alert=True)
             return
 
         # 🌟 المستخدم مقبول → خزّن القبول في الكاش لتتخطى الأحداث التالية الاستعلام

@@ -6,24 +6,24 @@ import database.repository as repo
 
 def get_terms_keyboard():
     keyboard = [
-        [premium_button(text="✔️ موافق", callback_data="accept_terms")],
-        [premium_button(text="📍 قراءة الشروط", callback_data="show_terms_only")],
-        [premium_button(text="⛔ إلغاء", callback_data="reject_terms")]
+        [premium_button(text="✅ موافق على الشروط", callback_data="accept_terms")],
+        [premium_button(text="📄 قراءة الشروط", callback_data="show_terms_only")],
+        [premium_button(text="❌ إلغاء", callback_data="reject_terms")]
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 def get_captcha_keyboard():
     keyboard = [
-        [premium_button(text="👁️ إظهار رمز التحقق", callback_data="captcha_reveal")],
-        [premium_button(text="🔄 إنشاء رمز جديد", callback_data="captcha_refresh")],
+        [premium_button(text="👁️ عرض رمز التحقق", callback_data="captcha_reveal")],
+        [premium_button(text="🔄 إنشاء رمز تحقق جديد", callback_data="captcha_refresh")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 def get_captcha_revealed_keyboard():
     keyboard = [
-        [premium_button(text="🔄 إنشاء رمز جديد", callback_data="captcha_refresh")],
+        [premium_button(text="🔄 إنشاء رمز تحقق جديد", callback_data="captcha_refresh")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
@@ -56,12 +56,12 @@ def get_main_menu_keyboard(is_admin=False):
 
     keyboard.extend([
         [
-            premium_button(text="سحب من البوت", callback_data="withdraw_bot", icon_custom_emoji_id="5949580468708973688"),
-            premium_button(text="شحن البوت", callback_data="deposit_bot", icon_custom_emoji_id="5949676517062613621")
+            premium_button(text="💸 سحب من البوت", callback_data="withdraw_bot", icon_custom_emoji_id="5949580468708973688"),
+            premium_button(text="➕ شحن البوت", callback_data="deposit_bot", icon_custom_emoji_id="5949676517062613621")
         ],
         [
-            premium_button(text="سحب من iChancy", callback_data="withdraw_game_acc", icon_custom_emoji_id="5949437596621872513"),
-            premium_button(text="شحن iChancy", callback_data="deposit_game_acc", icon_custom_emoji_id="5949437596621872513")
+            premium_button(text="💸 سحب من iChancy", callback_data="withdraw_game_acc", icon_custom_emoji_id="5949437596621872513"),
+            premium_button(text="➕ شحن iChancy", callback_data="deposit_game_acc", icon_custom_emoji_id="5949437596621872513")
         ],
         [premium_button(text="🧭 حساب iChancy", callback_data="ichancy_menu")],
         [premium_button(text="JudeSpin", callback_data="wheel_menu", icon_custom_emoji_id="5859717477860122503", style="success")],
@@ -108,8 +108,8 @@ def get_ichancy_submenu(has_account=False):
         ])
     else:
         keyboard.append([
-            premium_button(text="شحن اللعبة", callback_data="deposit_game_acc"),
-            premium_button(text="سحب من اللعبة", callback_data="withdraw_game_acc")
+            premium_button(text="➕ شحن اللعبة", callback_data="deposit_game_acc"),
+            premium_button(text="💸 سحب من اللعبة", callback_data="withdraw_game_acc")
         ])
 
     keyboard.append([

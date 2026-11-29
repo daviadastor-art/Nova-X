@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import html
 import logging
 import os
 import shutil
@@ -127,9 +128,10 @@ def _progress_bar(percent: int, width: int = 20) -> str:
 def progress_text(percent: int, stage: str) -> str:
     return (
         "🗄️ <b>النسخ الاحتياطي لقاعدة البيانات</b>\n\n"
+        "⏳ <b>عم نجهّز النسخة ونرسلها بأمان.</b>\n\n"
         f"{_progress_bar(percent)}\n"
-        f"🔄 الحالة: {stage}\n"
-        "📦 سيتم تضمين جميع الجداول والبيانات داخل الملف."
+        f"🔄 <b>المرحلة:</b> {html.escape(stage)}\n\n"
+        "📦 رح تشمل النسخة <b>جميع الجداول والبيانات</b>."
     )
 
 
@@ -137,7 +139,11 @@ async def run_backup_and_send(bot: Bot, progress_message=None, trigger: str = "�
     """Generate a full dump, send it to the configured channel, and clean temp files."""
     if BACKUP_LOCK.locked():
         if progress_message:
-            await progress_message.edit_text("⏳ يوجد نسخ احتياطي قيد التنفيذ حالياً. انتظر حتى يكتمل.")
+            await progress_message.edit_text(
+                "⏳ <b>في نسخة احتياطية قيد التنفيذ حالياً.</b>\n\n"
+                "🔔 ناطرين تكتمل العملية الحالية؛ جرّب بعدها مرة تانية.",
+                parse_mode="HTML",
+            )
         return False
     async with BACKUP_LOCK:
         path = None
@@ -152,11 +158,12 @@ async def run_backup_and_send(bot: Bot, progress_message=None, trigger: str = "�
                 await progress_message.edit_text(progress_text(80, "ضغط الملف وتجهيزه للإرسال..."), parse_mode="HTML")
             size_mb = size / (1024 * 1024)
             caption = (
-                "🗄️ <b>نسخة احتياطية كاملة لقاعدة البيانات</b>\n\n"
-                f"📅 الوقت: <code>{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</code>\n"
-                f"📦 الحجم المضغوط: <code>{size_mb:.2f} MB</code>\n"
-                f"🔁 المصدر: <code>{trigger}</code>\n"
-                "✅ جميع الجداول والبيانات مشمولة."
+                "✅ <b>اكتملت النسخة الاحتياطية</b>\n\n"
+                "🗄️ نسخة كاملة من قاعدة البيانات، جاهزة للحفظ.\n\n"
+                f"📅 <b>الوقت:</b> <code>{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</code>\n"
+                f"📦 <b>الحجم المضغوط:</b> <code>{size_mb:.2f} MB</code>\n"
+                f"🔁 <b>المصدر:</b> <code>{html.escape(trigger)}</code>\n\n"
+                "📋 تشمل النسخة <b>كل الجداول والبيانات</b>."
             )
             if progress_message:
                 await progress_message.edit_text(progress_text(90, "إرسال الملف إلى قناة النسخ..."), parse_mode="HTML")
@@ -174,9 +181,11 @@ async def run_backup_and_send(bot: Bot, progress_message=None, trigger: str = "�
             if progress_message:
                 try:
                     await progress_message.edit_text(
-                        "⛔ <b>فشل النسخ الاحتياطي</b>\n\n"
-                        f"<code>{str(exc)[:1200]}</code>\n\n"
-                        "تحقق من صلاحية قاعدة البيانات ووجود pg_dump وصلاحية البوت في القناة.",
+                        "⚠️ <b>ما اكتمل النسخ الاحتياطي</b>\n\n"
+                        "تعذّر إنشاء النسخة أو إرسالها.\n\n"
+                        "🔎 تأكد من إعداد قاعدة البيانات، وتوفّر <code>pg_dump</code>، "
+                        "ومن صلاحية البوت في قناة النسخ.\n\n"
+                        "🔐 تم إخفاء تفاصيل الخطأ التقنية حفاظاً على أمان بيانات الاتصال.",
                         parse_mode="HTML",
                     )
                 except Exception:

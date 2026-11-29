@@ -202,8 +202,10 @@ async def official_api_watchdog_task(bot: Bot):
                     last_ichancy_auth_warning_sent = warning_bucket
                     admin_ids = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
                     warn_text = (
-                        "🔻 <b>تعذّر توثيق iChancy API</b>\n\n"
-                        "فشل تجديد الرمز تلقائياً. تحقّق من بيانات AGENT_USERNAME وAGENT_PASSWORD وصلاحيات الوكيل."
+                        "🚧 <b>تنبيه: تعذّر الاتصال بـ iChancy</b>\n\n"
+                        "ما قدرنا نحدّث جلسة الاتصال تلقائياً.\n"
+                        "• راجع إعدادات حساب الوكيل وصلاحياته.\n"
+                        "• تحقّق من إعدادات الاتصال من لوحة الإدارة."
                     )
                     for admin_id in admin_ids:
                         try:
@@ -295,39 +297,36 @@ async def generate_daily_report(bot: Bot):
 
         # بناء التقرير
         report_text = (
-            "━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "📈 <b>التقرير المالي اليومي</b>\n"
-            f"🗓️ {datetime.now().strftime('%Y-%m-%d')}\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+            "📊 <b>ملخّص اليوم المالي</b>\n\n"
+            "إليك أبرز أرقام المستخدمين وحركة المعاملات والأرصدة لهذا اليوم.\n"
+            f"• 🗓️ التاريخ: <code>{datetime.now().strftime('%Y-%m-%d')}</code>\n\n"
 
-            "🧑‍🤝‍🧑 <b>══ المستخدمين ══</b>\n"
+            "👥 <b>المستخدمون</b>\n"
             f"├─ 📈 إجمالي المسجلين: <code>{total_users:,}</code>\n"
             f"└─ 🌟 جدد اليوم: <code>{new_users_today}</code>\n\n"
 
-            "🪙 <b>══ الإيداعات اليوم ══</b>\n"
+            "💳 <b>الإيداعات اليوم</b>\n"
             f"├─ 📨 عدد الطلبات: <code>{deposits_today.get('count', 0) if deposits_today else 0}</code>\n"
             f"└─ 💳 إجمالي المبالغ: <code>{deposit_total:,.0f} SYP</code>\n\n"
 
-            "📬 <b>══ السحوبات اليوم ══</b>\n"
+            "📤 <b>السحوبات اليوم</b>\n"
             f"├─ 📬 عدد الطلبات: <code>{withdrawals_today.get('count', 0) if withdrawals_today else 0}</code>\n"
             f"└─ 💳 إجمالي المبالغ: <code>{withdraw_total:,.0f} SYP</code>\n\n"
 
-            "📈 <b>══ صافي الحركة ══</b>\n"
+            "📈 <b>صافي الحركة</b>\n"
             f"├─ 🪙 صافي اليوم: <code>{net_profit:,.0f} SYP</code>\n"
             f"{'├─ ✔️ ربح' if net_profit > 0 else '├─ ⛔ خسارة'}: <code>{abs(net_profit):,.0f} SYP</code>\n"
             f"└─ 🔁 معاملات اليوم: <code>{today_tx_count}</code>\n\n"
 
-            "🔷 <b>══ الأرصدة ══</b>\n"
+            "🏦 <b>الأرصدة</b>\n"
             f"├─ 🏛️ رصيد البوت (المستخدمين): <code>{total_bot_balance:,} SYP</code>\n"
             f"└─ 🕹️ رصيد الكاشيرة: <code>{agent_balance:,} ل.س جديدة</code>\n\n"
 
-            "⏳ <b>══ الطلبات المعلقة ══</b>\n"
+            "⏳ <b>الطلبات بانتظار المراجعة</b>\n"
             f"├─ 📨 إيداعات معلقة: <code>{pending_deposits.get('count', 0) if pending_deposits else 0}</code>\n"
             f"└─ 📬 سحوبات معلقة: <code>{pending_withdrawals.get('count', 0) if pending_withdrawals else 0}</code>\n\n"
 
-            "━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "✨ <i>Jude Robert - التقرير التلقائي</i>\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━"
+            "✨ <i>تقرير تلقائي من Jude Robert</i>"
         )
 
         # إرسال التقرير للمشرفين
@@ -361,17 +360,14 @@ async def check_agent_balance_and_alert(bot: Bot):
             admin_ids = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
 
             alert_text = (
-                "━━━━━━━━━━━━━━━━━━━━━━━\n"
-                "🚧 <b>تنبيه: رصيد الكاشيرة منخفض!</b>\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                f"🪙 <b>الرصيد الحالي:</b> <code>{agent_balance:,} ل.س جديدة</code>\n"
-                f"📉 <b>الحد الأدنى:</b> <code>{threshold:,} ل.س جديدة</code>\n"
-                f"🚧 <b>النقص:</b> <code>{threshold - agent_balance:,} ل.س جديدة</code>\n\n"
-                f"⏰ <b>الوقت:</b> {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                "🔆 <b>الإجراء المطلوب:</b>\n"
-                "قم بشحن رصيد الكاشيرة لضمان استمرارية العمليات.\n\n"
-                "━━━━━━━━━━━━━━━━━━━━━━━"
+                "🚧 <b>تنبيه: رصيد الكاشيرة منخفض</b>\n\n"
+                "الرصيد الحالي دون الحدّ المحدد، وقد يؤثر ذلك على استمرارية العمليات.\n\n"
+                f"• 🪙 الرصيد الحالي: <code>{agent_balance:,} ل.س جديدة</code>\n"
+                f"• 📉 الحد الأدنى: <code>{threshold:,} ل.س جديدة</code>\n"
+                f"• 🚧 مقدار النقص: <code>{threshold - agent_balance:,} ل.س جديدة</code>\n"
+                f"• ⏰ الوقت: <code>{datetime.now().strftime('%Y-%m-%d %H:%M')}</code>\n\n"
+                "🔆 <b>الإجراء المطلوب</b>\n"
+                "• يرجى شحن رصيد الكاشيرة لضمان استمرارية العمليات."
             )
 
             # 🌟 إرسال إلى قناة السجلات
@@ -520,10 +516,12 @@ async def _notify_leaderboard_winners(bot: Bot, credited_credits):
             await bot.send_message(
                 chat_id=c['telegram_id'],
                 text=(
-                    f"🏅 <b>مبروك! فزت بالمركز {rank_emoji.get(c['rank'], c['rank'])} في لوحة المتصدرين الأسبوعية</b>\n\n"
-                    f"🎲 دورانك الأسبوعي: <code>{c['weekly_turnover']:,}</code>\n"
-                    f"🪙 تمت إضافة جائزتك <code>{c['prize_syp']:,} SYP</code> إلى رصيدك في البوت تلقائياً.\n\n"
-                    "✨ تابع اللعب لتبقى في القمة!"
+                    f"🏆 <b>مبروك، إلك المركز {rank_emoji.get(c['rank'], c['rank'])} بلوحة المتصدرين الأسبوعية</b>\n\n"
+                    "هاي تفاصيل نتيجتك وجائزتك: \n\n"
+                    f"• 🎲 دورانك هالأسبوع: <code>{c['weekly_turnover']:,}</code>\n"
+                    f"• 🪙 جائزتك: <code>{c['prize_syp']:,} SYP</code>\n\n"
+                    "✅ انضافت الجائزة تلقائياً لرصيدك بالبوت.\n"
+                    "✨ تابع لعبك لتحافظ على ترتيبك!"
                 ),
                 parse_mode="HTML"
             )
@@ -620,11 +618,12 @@ async def settle_weekly_leaderboard(bot: Bot = None, manual=False):
         lines = []
         for w in winners:
             prize_txt = f" — 🪙 {w['prize_syp']:,} SYP" if w['prize_syp'] else ""
-            lines.append(f"{rank_emoji.get(w['rank'], w['rank'])} {w['username']}: <code>{w['weekly_turnover']:,}</code>{prize_txt}")
+            lines.append(f"• {rank_emoji.get(w['rank'], w['rank'])} {html.escape(str(w['username']))}: <code>{w['weekly_turnover']:,}</code>{prize_txt}")
         summary = (
-            "🏅 <b>تسوية لوحة المتصدرين الأسبوعية</b>\n"
-            f"🗓️ الأسبوع الـمنتهي: <code>{settled_label}</code>\n"
-            f"🧑‍🤝‍🧑 متأهلون: <code>{len(standings)}</code> | متتبَّعون: <code>{len(snapshots)}</code>\n\n"
+            "📊 <b>ملخّص تسوية لوحة المتصدرين الأسبوعية</b>\n\n"
+            f"• 🗓️ الأسبوع المنتهي: <code>{html.escape(str(settled_label))}</code>\n"
+            f"• 👥 المتأهلون: <code>{len(standings)}</code>\n"
+            f"• 🔎 اللاعبون المتتبَّعون: <code>{len(snapshots)}</code>\n\n"
             + ("\n".join(lines) if lines else "لا فائزين هذا الأسبوع (لم يتجاوز أحد الحد الأدنى).")
             + (f"\n\n🧠 القيد التلقائي: {'مفعّل — أُضيفت الجوائز ✔️' if cfg.get('auto_credit', True) else 'موقّف — أرشفة فقط'}")
         )
@@ -725,16 +724,13 @@ async def notify_agent_balance_increase(bot: Bot, old_balance: int, new_balance:
         log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
 
         notification_text = (
-            "━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "🪙 <b>تم تعبئة رصيد الكاشيرة!</b>\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-            f"📈 <b>الرصيد السابق:</b> <code>{old_balance:,} ل.س جديدة</code>\n"
-            f"⊕ <b>القيمة المضافة:</b> <code>+{added_amount:,} ل.س جديدة</code>\n"
-            f"🪙 <b>الرصيد الحالي:</b> <code>{new_balance:,} ل.س جديدة</code>\n\n"
-            f"⏰ <b>الوقت:</b> {datetime.now().strftime('%Y-%m-%d %H:%M')}\n\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━\n"
-            "✔️ <i>تم تحديث الرصيد بنجاح</i>\n"
-            "━━━━━━━━━━━━━━━━━━━━━━━"
+            "🪙 <b>تحديث رصيد الكاشيرة</b>\n\n"
+            "تمت إضافة رصيد جديد إلى رصيد الكاشيرة.\n\n"
+            f"• 📈 الرصيد السابق: <code>{old_balance:,} ل.س جديدة</code>\n"
+            f"• ➕ القيمة المضافة: <code>+{added_amount:,} ل.س جديدة</code>\n"
+            f"• 🪙 الرصيد الحالي: <code>{new_balance:,} ل.س جديدة</code>\n"
+            f"• ⏰ الوقت: <code>{datetime.now().strftime('%Y-%m-%d %H:%M')}</code>\n\n"
+            "✅ <i>تم تحديث الرصيد</i>"
         )
 
         # إرسال إلى قناة السجلات
@@ -1850,7 +1846,7 @@ def _broadcast_text(title, message, message_type='announcement'):
     icon = icons.get(message_type, '📣')
     title = (title or 'تنبيه من الإدارة').strip()
     message = (message or '').strip()
-    return f"{icon} {title}\n\n{message}"
+    return f"{icon} <b>{html.escape(title)}</b>\n\n{html.escape(message)}"
 
 
 async def admin_broadcast_handler(request):
@@ -1890,7 +1886,7 @@ async def admin_broadcast_handler(request):
         errors = []
         for admin_id in admin_ids:
             try:
-                await bot.send_message(chat_id=admin_id, text=text)
+                await bot.send_message(chat_id=admin_id, text=text, parse_mode="HTML")
                 sent += 1
             except Exception as e:
                 failed += 1
@@ -1910,7 +1906,7 @@ async def admin_broadcast_handler(request):
     # إرسال تدريجي لتفادي حدود Telegram
     for telegram_id in targets:
         try:
-            await bot.send_message(chat_id=telegram_id, text=text)
+            await bot.send_message(chat_id=telegram_id, text=text, parse_mode="HTML")
             sent += 1
         except Exception as e:
             failed += 1
@@ -2012,7 +2008,7 @@ async def admin_users_handler(request):
                 return web.json_response({'error': 'بيانات ناقصة'}, status=400)
             if len(text) > 3500:
                 return web.json_response({'error': 'الرسالة طويلة جداً'}, status=400)
-            await bot.send_message(chat_id=telegram_id, text=f"📨 رسالة من الإدارة\n\n{text}")
+            await bot.send_message(chat_id=telegram_id, text=f"📨 <b>رسالة من الإدارة</b>\n\n{html.escape(text)}", parse_mode="HTML")
             return web.json_response({'ok': True})
 
         if action in ('adjust_balance', 'add_balance', 'remove_balance'):
@@ -2028,7 +2024,11 @@ async def admin_users_handler(request):
             user = await asyncio.to_thread(repo.get_user, telegram_id)
             try:
                 sign = '+' if delta > 0 else ''
-                await bot.send_message(chat_id=telegram_id, text=f"🔷 تم تحديث رصيدك في البوت: {sign}{delta:,} SYP\nرصيدك الحالي: {int(user.get('bot_balance') or 0):,} ل.س جديدة")
+                await bot.send_message(chat_id=telegram_id, text=(
+                    "💳 <b>تم تحديث رصيدك بالبوت</b>\n\n"
+                    f"• التغيير: <code>{sign}{delta:,} SYP</code>\n"
+                    f"• رصيدك الحالي: <code>{int(user.get('bot_balance') or 0):,} ل.س جديدة</code>"
+                ), parse_mode="HTML")
             except Exception:
                 pass
             return web.json_response({'ok': True, 'user': _user_to_json(user), 'delta': delta})
@@ -2042,7 +2042,13 @@ async def admin_users_handler(request):
                 return web.json_response({'error': 'المستخدم غير موجود'}, status=404)
             invalidate_user_status_cache(telegram_id)
             try:
-                await bot.send_message(chat_id=telegram_id, text=('⛔ تم حظر حسابك من استخدام البوت.' if banned else '✅ تم فك الحظر عن حسابك ويمكنك استخدام البوت مجدداً.'))
+                await bot.send_message(chat_id=telegram_id, text=(
+                "🚫 <b>تم إيقاف حسابك عن استخدام البوت</b>\n\n"
+                "ما عاد فيك تستخدم خدمات البوت حالياً."
+                if banned else
+                "✅ <b>تم رفع الإيقاف عن حسابك</b>\n\n"
+                "فينيك ترجع تستخدم خدمات البوت من جديد."
+            ), parse_mode="HTML")
             except Exception:
                 pass
             return web.json_response({'ok': True, 'is_banned': banned, 'user': _user_to_json(await asyncio.to_thread(repo.get_user, telegram_id))})
@@ -2180,7 +2186,11 @@ async def admin_requests_handler(request):
             text = (payload.get('message') or '').strip()
             if not telegram_id or not text:
                 return web.json_response({'error': 'بيانات ناقصة'}, status=400)
-            await bot.send_message(chat_id=telegram_id, text=f"📨 رسالة من الإدارة بخصوص طلبك\n\n{text}")
+            await bot.send_message(chat_id=telegram_id, text=(
+                "📨 <b>رسالة من الإدارة بخصوص طلبك</b>\n\n"
+                "في تحديث أو توضيح بخصوص طلبك: \n\n"
+                f"{html.escape(text)}"
+            ), parse_mode="HTML")
             return web.json_response({'ok': True})
 
         if action == 'delete_transaction':
@@ -2487,11 +2497,11 @@ async def admin_predictions_handler(request):
                     try:
                         if app_bot:
                             msg = (
-                                f"✨ مبروك! ربحت في بطاقة التوقع #{card_id}\n\n"
-                                f"🏅 النتيجة الصحيحة: {winning_option}\n"
-                                f"🪙 الجائزة: {int(card.get('reward_syp') or 0):,} SYP"
+                                f"🎉 <b>مبروك! ربحت ببطاقة التوقع رقم #{card_id}</b>\n\n"
+                                f"• 🏅 النتيجة الصحيحة: {html.escape(str(winning_option))}\n"
+                                f"• 🪙 جائزتك: <code>{int(card.get('reward_syp') or 0):,} SYP</code>"
                             )
-                            await app_bot.send_message(chat_id=e.get('user_telegram_id'), text=msg)
+                            await app_bot.send_message(chat_id=e.get('user_telegram_id'), text=msg, parse_mode="HTML")
                     except Exception:
                         pass
             return web.json_response({'ok': True, 'result': result})
@@ -2590,11 +2600,11 @@ async def admin_contests_handler(request):
             try:
                 reward_amount = int(result.get('reward_amount') or 0)
                 gift_code = result.get('gift_code')
-                text = "✨ مبروك! تم اعتماد مشاركتك في مسابقة Jude Robert.\n\n"
+                text = "✅ <b>مبروك! تمت مراجعة مشاركتك واعتمادها بمسابقة Jude Robert.</b>\n\n"
                 if gift_code:
-                    text += f"🎟️ كود هديتك: <code>{gift_code}</code>\n🪙 القيمة: <code>{reward_amount:,} SYP</code>"
+                    text += f"• 🎟️ كود هديتك: <code>{html.escape(str(gift_code))}</code>\n• 🪙 القيمة: <code>{reward_amount:,} SYP</code>"
                 else:
-                    text += f"🪙 تمت إضافة الجائزة إلى رصيدك: <code>{reward_amount:,} SYP</code>"
+                    text += f"• 🪙 تمت إضافة الجائزة لرصيدك: <code>{reward_amount:,} SYP</code>"
                 await bot.send_message(chat_id=result.get('user_telegram_id'), text=text, parse_mode='HTML')
             except Exception:
                 pass
@@ -2702,7 +2712,7 @@ async def admin_support_handler(request):
             ticket = await asyncio.to_thread(repo.get_support_ticket, ticket_id)
             if not ticket:
                 return web.json_response({'error': 'التذكرة غير موجودة'}, status=404)
-            await bot.send_message(chat_id=ticket['user_telegram_id'], text=f"📨 رد من الإدارة\n\n{text}")
+            await bot.send_message(chat_id=ticket['user_telegram_id'], text=f"📨 <b>رد من الإدارة</b>\n\n{html.escape(text)}", parse_mode="HTML")
             await asyncio.to_thread(repo.add_support_message, ticket_id, 'admin', 'miniapp', text, 'text', None)
             return web.json_response({'ok': True})
 
@@ -2711,7 +2721,7 @@ async def admin_support_handler(request):
             await asyncio.to_thread(repo.close_support_ticket, ticket_id)
             ticket = await asyncio.to_thread(repo.get_support_ticket, ticket_id)
             with suppress(Exception):
-                await bot.send_message(chat_id=ticket['user_telegram_id'], text="✔️ تم إغلاق تذكرة الدعم. يمكنك فتح محادثة جديدة في أي وقت من زر رسالة للإدارة.")
+                await bot.send_message(chat_id=ticket['user_telegram_id'], text="✅ <b>تم إغلاق تذكرة الدعم.</b>\n\nفينيك تفتح محادثة جديدة بأي وقت من زر «رسالة للإدارة».", parse_mode="HTML")
             return web.json_response({'ok': True})
 
         return web.json_response({'error': 'إجراء غير معروف'}, status=400)
@@ -3411,11 +3421,12 @@ async def user_spin_wheel_handler(request):
                 username = user.get('telegram_username') or user_obj.get('username') or '—'
                 pingo_text = (
                     "🧿 <b>PINGO في عجلة الحظ!</b>\n\n"
-                    f"🧑‍💼 المستخدم: @{username}\n"
-                    f"🔖 Telegram ID: <code>{telegram_id}</code>\n"
-                    f"📍 رقم الإيداع: <code>#{deposit_tx_id}</code>\n"
-                    f"🪙 مبلغ الإيداع: <code>{deposit_amount:,} SYP</code>\n\n"
-                    "🧧 الإجراء المقترح: تواصل مع المستخدم وأرسل كود هدية مناسب."
+                    f"• 🧑‍💼 المستخدم: @{html.escape(str(username))}\n"
+                    f"• 🔖 Telegram ID: <code>{html.escape(str(telegram_id))}</code>\n"
+                    f"• 📍 رقم الإيداع: <code>#{deposit_tx_id}</code>\n"
+                    f"• 🪙 مبلغ الإيداع: <code>{deposit_amount:,} SYP</code>\n\n"
+                    "🧧 <b>الإجراء المقترح</b>\n"
+                    "• تواصل مع المستخدم وأرسل كود هدية مناسب."
                 )
                 targets = []
                 log_channel_id = getattr(settings, 'LOG_CHANNEL_ID', None)
@@ -3620,10 +3631,11 @@ async def oxapay_webhook_handler(request):
                 await request.app['bot'].send_message(
                     chat_id=result['telegram_id'],
                     text=(
-                        "✔️ <b>تم تأكيد شحن USDT بنجاح</b>\n\n"
-                        f"🪙 تمت إضافة: <code>{result['deposit_added']:,} ل.س جديدة</code>{bonus_text}\n"
-                        f"💳 رصيدك الجديد: <code>{result['new_balance']:,} ل.س جديدة</code>\n"
-                        f"🧷 رقم المعاملة: <code>{result.get('tx_hash') or payload.get('track_id')}</code>"
+                        "✅ <b>تأكد شحن USDT بنجاح</b>\n\n"
+                        "تمت إضافة المبلغ إلى رصيدك.\n\n"
+                        f"• 🪙 المبلغ المضاف: <code>{result['deposit_added']:,} ل.س جديدة</code>{bonus_text}\n"
+                        f"• 💳 رصيدك الجديد: <code>{result['new_balance']:,} ل.س جديدة</code>\n"
+                        f"• 🧷 رقم المعاملة: <code>{html.escape(str(result.get('tx_hash') or payload.get('track_id') or ''))}</code>"
                     ), parse_mode='HTML'
                 )
             except Exception as notify_error:
@@ -3654,19 +3666,19 @@ async def send_oxapay_deposit_log(bot, payload, tx=None, result=None, event='cre
         return html.escape(str(value if value is not None else '—'))
     text = (
         "🧮 <b>سجل إيداع USDT — OxaPay</b>\n\n"
-        f"📍 الحدث: <code>{esc(event)}</code>\n"
-        f"📈 الحالة: <code>{esc(status)}</code>\n"
-        f"🔖 رقم طلب البوت: <code>#{esc(tx.get('id'))}</code>\n"
-        f"🧑‍💼 Telegram ID: <code>{esc(tx.get('user_telegram_id'))}</code>\n"
-        f"💳 مبلغ USDT: <code>{esc(payload.get('amount') or tx.get('original_amount'))}</code>\n"
-        f"🪙 المضاف بالليرة: <code>{esc(tx.get('converted_amount_syp') or tx.get('amount'))}</code> SYP\n"
-        f"💹 سعر الصرف/طريقة الدفع: <code>{esc(tx.get('payment_method'))}</code>\n"
-        f"🧭 الشبكة: <code>{esc(first_tx.get('network') or tx.get('payment_network'))}</code>\n"
-        f"📨 عنوان الاستلام: <code>{esc(first_tx.get('address') or tx.get('payment_address'))}</code>\n"
-        f"🧷 Tx Hash: <code>{esc(first_tx.get('tx_hash') or tx.get('payment_tx_hash'))}</code>\n"
-        f"🔍 Track ID: <code>{esc(payload.get('track_id') or tx.get('oxapay_track_id'))}</code>\n"
-        f"🧷 Order ID: <code>{esc(payload.get('order_id') or tx.get('oxapay_order_id'))}</code>\n"
-        f"✔️ نتيجة المعالجة: <code>{esc(result.get('reason') or ('credited' if result.get('deposit_added') else 'logged'))}</code>"
+        f"• 📍 الحدث: <code>{esc(event)}</code>\n"
+        f"• 📈 الحالة: <code>{esc(status)}</code>\n"
+        f"• 🔖 رقم طلب البوت: <code>#{esc(tx.get('id'))}</code>\n"
+        f"• 🧑‍💼 Telegram ID: <code>{esc(tx.get('user_telegram_id'))}</code>\n"
+        f"• 💳 مبلغ USDT: <code>{esc(payload.get('amount') or tx.get('original_amount'))}</code>\n"
+        f"• 🪙 المضاف بالليرة: <code>{esc(tx.get('converted_amount_syp') or tx.get('amount'))}</code> SYP\n"
+        f"• 💹 سعر الصرف/طريقة الدفع: <code>{esc(tx.get('payment_method'))}</code>\n"
+        f"• 🧭 الشبكة: <code>{esc(first_tx.get('network') or tx.get('payment_network'))}</code>\n"
+        f"• 📨 عنوان الاستلام: <code>{esc(first_tx.get('address') or tx.get('payment_address'))}</code>\n"
+        f"• 🧷 Tx Hash: <code>{esc(first_tx.get('tx_hash') or tx.get('payment_tx_hash'))}</code>\n"
+        f"• 🔍 Track ID: <code>{esc(payload.get('track_id') or tx.get('oxapay_track_id'))}</code>\n"
+        f"• 🧷 Order ID: <code>{esc(payload.get('order_id') or tx.get('oxapay_order_id'))}</code>\n"
+        f"• ✔️ نتيجة المعالجة: <code>{esc(result.get('reason') or ('credited' if result.get('deposit_added') else 'logged'))}</code>"
     )
     try:
         await bot.send_message(chat_id=channel_id, text=text, parse_mode='HTML')

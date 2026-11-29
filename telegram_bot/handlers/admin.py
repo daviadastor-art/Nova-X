@@ -73,7 +73,7 @@ async def safe_answer_callback(callback: CallbackQuery, text=None, show_alert=Fa
 
 async def ensure_admin_callback(callback: CallbackQuery) -> bool:
     if not is_admin_user(callback.from_user.id):
-        await safe_answer_callback(callback, "⛔ لا تملك صلاحية استخدام أدوات الإدارة.", show_alert=True)
+        await safe_answer_callback(callback, "⛔ <b>لا تملك صلاحية الإدارة</b>\n\nلا يمكنك استخدام أدوات الإدارة بهذه الحساب.", show_alert=True)
         return False
     return True
 
@@ -82,7 +82,7 @@ async def ensure_admin_message(message: Message, state: FSMContext | None = None
     if not is_admin_user(message.from_user.id):
         if state:
             await state.clear()
-        await message.answer("⛔ لا تملك صلاحية استخدام أدوات الإدارة.")
+        await message.answer("⛔ <b>لا تملك صلاحية الإدارة</b>\n\nلا يمكنك استخدام أدوات الإدارة بهذه الحساب.")
         return False
     return True
 
@@ -108,7 +108,7 @@ async def user_details_callback(callback: CallbackQuery):
     telegram_id = callback.data.replace("user_details_", "")
     details = await asyncio.to_thread(repo.get_user_details, telegram_id)
     if not details:
-        await safe_answer_callback(callback, "🚧 لم يتم العثور على المستخدم.", show_alert=True)
+        await safe_answer_callback(callback, "🔎 ما لقينا هالمستخدم.", show_alert=True)
         return
 
     terms = "نعم ✔️" if details.get('terms_accepted') else "لا ⛔"
@@ -284,8 +284,9 @@ def build_admin_dashboard_text(bot_settings, is_ichancy_api_alive, total_bot_bal
     dep_pending = [tx for tx in pending if tx['type'] == 'deposit_bot']
     wit_pending = [tx for tx in pending if tx['type'] == 'withdraw_bot']
 
-    text = "✨ <b>لوحة إدارة Jude Robert</b>\n\n"
-    text += "📈 <b>══ الإحصاءات العامة ══</b>\n"
+    text = "📊 <b>لوحة الإدارة</b>\n\n"
+    text += "ملخّص النشاط والأرصدة والطلبات في النظام.\n\n"
+    text += "📈 <b>الإحصاءات العامة</b>\n"
     text += f"👥 <b>إجمالي المستخدمين:</b> <code>{total_users:,}</code>\n"
     text += f"🆕 <b>مستخدمون جدد اليوم:</b> <code>{new_users}</code> | 🔁 <b>معاملات اليوم:</b> <code>{today_tx}</code>\n"
     text += f"✔️ <b>إجمالي قيمة المعاملات المعتمدة:</b> <code>{approved_volume:,} SYP</code>\n\n"
@@ -540,7 +541,7 @@ async def adm_sync_liquidity_callback(callback: CallbackQuery):
         players = await asyncio.to_thread(repo.get_all_player_ids)
         total_players = len(players)
         if total_players == 0:
-            await status_msg.edit_text("⛔ لا يوجد حالياً لاعبون مرتبطون بالبوت.")
+            await status_msg.edit_text("⚠️ <b>لا يوجد لاعبون مرتبطون</b>\n\nلا يوجد حالياً لاعبون مرتبطون بالبوت.")
             return
 
         batch_size = 15
@@ -783,7 +784,9 @@ async def reset_db_cmd(message: Message):
     if not is_admin_user(message.from_user.id):
         return
     await message.answer(
-        "🚧 <b>تصفير شامل لكل قاعدة البيانات (إنهاء المرحلة التجريبية)</b>\n\nاضغط للبدء بخطوات التأكيد المزدوج:",
+        "🚧 <b>تصفير شامل لقاعدة البيانات</b>\n\n"
+        "سيبدأ هذا الإجراء خطوات تأكيد مزدوجة قبل التنفيذ.\n"
+        "اضغط للمتابعة، أو اختر الإلغاء للعودة دون تغيير البيانات:",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="🧹 نعم، صَفّر كل الأرصدة والتاريخ الآن", callback_data="adm_reset_all_db")],
             [premium_button(text="⛔ إلغاء وعودة", callback_data="caesar_control_panel")]
@@ -795,7 +798,7 @@ async def reset_db_cmd(message: Message):
 @router.message(Command("admin"))
 async def admin_panel_cmd(message: Message):
     if not is_admin_user(message.from_user.id):
-        await message.answer("⛔ عذراً، لا تملك صلاحية الوصول إلى لوحة الإدارة.")
+        await message.answer("⛔ <b>لا تملك صلاحية الوصول</b>\n\nهذه اللوحة مخصصة للمشرفين.")
         return
     s = await _gather_dashboard_stats()
     text = build_admin_dashboard_text(
@@ -812,7 +815,7 @@ async def approve_dep_callback(callback: CallbackQuery):
     tx_id = int(callback.data.split("_")[-1])
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
 
     # 🌟 الرد على الـ callback فوراً (قبل أي عملية شبكة بطيئة) لتفادي خطأ "query is too old"
@@ -873,7 +876,7 @@ async def approve_dep_callback(callback: CallbackQuery):
         logger.error(f"approve_deposit_atomic failed for tx #{tx_id}: {result.get('reason')}")
         return
     if result.get('already_approved'):
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
 
     new_balance = int(result.get('new_balance') or 0)
@@ -986,11 +989,11 @@ async def approve_dep_callback(callback: CallbackQuery):
         notify_user_about_transaction(
             callback.bot,
             tx,
-            f"✔️ <b>تم قبول طلب الإيداع الخاص بك</b>\n\n"
-            f"📍 رقم الطلب: <code>#{tx_id}</code>\n"
-            f"🪙 مبلغ الإيداع: {_fmt_syp_dual(deposit_amount)}"
+            f"✅ <b>تم قبول طلب الإيداع</b>\n\n"
+            f"• رقم الطلب: <code>#{tx_id}</code>\n"
+            f"• مبلغ الإيداع: {_fmt_syp_dual(deposit_amount)}"
             f"{bonus_user_line}\n"
-            f"💳 رصيدك النقدي: {_fmt_syp_dual(new_balance)}"
+            f"\n\n💳 <b>رصيدك النقدي بعد المعاملة:</b> {_fmt_syp_dual(new_balance)}"
         ),
         label="notify_user(deposit approve)"
     )
@@ -1016,11 +1019,11 @@ async def reject_dep_callback(callback: CallbackQuery, state: FSMContext):
     tx_id = int(callback.data.split("_")[-1])
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
     await safe_edit_text(
         callback.message,
-        f"⛔ اختر سبب رفض الإيداع <code>#{tx_id}</code>",
+        f"⛔ <b>رفض طلب الإيداع</b>\n\nاختر سبب الرفض للطلب <code>#{tx_id}</code>",
         reply_markup=get_rejection_reason_keyboard("dep_reject_reason", tx_id),
         parse_mode="HTML"
     )
@@ -1034,7 +1037,7 @@ async def approve_withdraw_callback(callback: CallbackQuery):
     tx_id = int(callback.data.split("_")[-1])
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
 
     # 🌟 الرد على الـ callback فوراً لتفادي خطأ "query is too old"
@@ -1057,14 +1060,19 @@ async def approve_withdraw_callback(callback: CallbackQuery):
         notify_user_about_transaction(
             callback.bot,
             tx,
-            f"✔️ <b>تمت الموافقة على طلب السحب الخاص بك</b>\n\n📍 رقم الطلب: <code>#{tx_id}</code>\n🪙 المبلغ: <code>{int(float(tx['amount'])):,} SYP</code>"
+            f"✅ <b>تمت الموافقة على طلب السحب</b>\n\n"
+            f"• رقم الطلب: <code>#{tx_id}</code>\n"
+            f"• المبلغ: <code>{int(float(tx['amount'])):,} SYP</code>"
         ),
         label="notify_user(withdraw approve)"
     )
     await _send_with_retry(
         send_log_message(
             callback.bot,
-            f"✔️ <b>تم قبول سحب</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n🪙 المبلغ: <code>{int(float(tx['amount'])):,} SYP</code>"
+            f"✔️ <b>تم قبول طلب السحب</b>\n\n"
+            f"📍 الطلب: <code>#{tx_id}</code>\n"
+            f"🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n"
+            f"🪙 المبلغ: <code>{int(float(tx['amount'])):,} SYP</code>"
         ),
         label="send_log(withdraw approve)"
     )
@@ -1077,11 +1085,11 @@ async def reject_withdraw_callback(callback: CallbackQuery, state: FSMContext):
     tx_id = int(callback.data.split("_")[-1])
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
     await safe_edit_text(
         callback.message,
-        f"⛔ اختر سبب رفض السحب <code>#{tx_id}</code>",
+        f"⛔ <b>رفض طلب السحب</b>\n\nاختر سبب الرفض للطلب <code>#{tx_id}</code>",
         reply_markup=get_rejection_reason_keyboard("withdraw_reject_reason", tx_id),
         parse_mode="HTML"
     )
@@ -1099,17 +1107,17 @@ async def process_custom_rejection(message: Message):
     if reason.startswith('/'):
         if reason.lower() in ('/cancel', '/cancel_rejection', '/home', '/admin'):
             await asyncio.to_thread(repo.clear_pending_rejection, message.from_user.id)
-            await message.answer("⛔ أُلغيت عملية الرفض المخصص.")
+            await message.answer("⛔ <b>أُلغيت عملية الرفض المخصص</b>\n\nلم يُرسل الرفض.")
         return
     if not reason:
-        await message.answer("⛔ أرسل سبب الرفض نصاً:")
+        await message.answer("✍️ <b>سبب الرفض مطلوب</b>\n\nأرسل السبب كنص حتى نتابع:")
         return
 
     tx_id = pending['tx_id']
     tx_type = pending['tx_type']
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await message.answer("🚧 سبق أن عولج هذا الطلب أو لم يعد متاحاً.")
+        await message.answer("🚧 <b>الطلب غير متاح</b>\n\nسبق أن عولج هذا الطلب أو لم يعد متاحاً.")
         await asyncio.to_thread(repo.clear_pending_rejection, message.from_user.id)
         return
 
@@ -1238,7 +1246,7 @@ async def dep_reject_reason_callback(callback: CallbackQuery, state: FSMContext)
     tx_id = int(tx_id_text)
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
     if reason_code == 'custom':
         await asyncio.to_thread(repo.set_pending_rejection, callback.from_user.id, tx_id, 'deposit_bot', callback.message.chat.id, callback.message.message_id)
@@ -1246,7 +1254,9 @@ async def dep_reject_reason_callback(callback: CallbackQuery, state: FSMContext)
         try:
             await callback.bot.send_message(
                 callback.from_user.id,
-                f"✍️ <b>سبب رفض مخصص لطلب الإيداع #{tx_id}</b>\n\nأرسل الآن نص السبب (سيُرسل للمستخدم فوراً):",
+                f"✍️ <b>سبب رفض مخصص لطلب الإيداع #{tx_id}</b>\n\n"
+                "• أرسل السبب كنص في هذه المحادثة.\n"
+                "• سيصل للمستخدم كما كتبته.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text="⛔ إلغاء الرفض المخصص", callback_data="adm_cancel_rejection")]]),
                 parse_mode="HTML"
             )
@@ -1264,14 +1274,19 @@ async def dep_reject_reason_callback(callback: CallbackQuery, state: FSMContext)
         notify_user_about_transaction(
             callback.bot,
             tx,
-            f"⛔ <b>تم رفض طلب الإيداع الخاص بك</b>\n\n📍 رقم الطلب: <code>#{tx_id}</code>\n🖋️ السبب: {reason}"
+            f"⛔ <b>تم رفض طلب الإيداع</b>\n\n"
+            f"📍 رقم الطلب: <code>#{tx_id}</code>\n"
+            f"🖋️ سبب الرفض: {html.escape(reason)}"
         ),
         label="notify_user(dep reject)"
     )
     await _send_with_retry(
         send_log_message(
             callback.bot,
-            f"⛔ <b>تم رفض إيداع</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n🖋️ السبب: {reason}"
+            f"⛔ <b>تم رفض طلب الإيداع</b>\n\n"
+            f"📍 الطلب: <code>#{tx_id}</code>\n"
+            f"🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n"
+            f"🖋️ السبب: {html.escape(reason)}"
         ),
         label="send_log(dep reject)"
     )
@@ -1285,7 +1300,7 @@ async def withdraw_reject_reason_callback(callback: CallbackQuery, state: FSMCon
     tx_id = int(tx_id_text)
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
-        await safe_answer_callback(callback, "⚠️ سبق أن عولج هذا الطلب.", show_alert=True)
+        await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
     if reason_code == 'custom':
         await asyncio.to_thread(repo.set_pending_rejection, callback.from_user.id, tx_id, 'withdraw_bot', callback.message.chat.id, callback.message.message_id)
@@ -1293,7 +1308,9 @@ async def withdraw_reject_reason_callback(callback: CallbackQuery, state: FSMCon
         try:
             await callback.bot.send_message(
                 callback.from_user.id,
-                f"✍️ <b>سبب رفض مخصص لطلب السحب #{tx_id}</b>\n\nأرسل الآن نص السبب (سيُرسل للمستخدم فوراً):",
+                f"✍️ <b>سبب رفض مخصص لطلب السحب #{tx_id}</b>\n\n"
+                "• أرسل السبب كنص في هذه المحادثة.\n"
+                "• سيصل للمستخدم كما كتبته.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text="⛔ إلغاء الرفض المخصص", callback_data="adm_cancel_rejection")]]),
                 parse_mode="HTML"
             )
@@ -1313,14 +1330,21 @@ async def withdraw_reject_reason_callback(callback: CallbackQuery, state: FSMCon
         notify_user_about_transaction(
             callback.bot,
             tx,
-            f"⛔ <b>تم رفض طلب السحب الخاص بك</b>\n\n📍 رقم الطلب: <code>#{tx_id}</code>\n🖋️ السبب: {reason}\n🔷 تم إعادة الرصيد إلى حسابك: <code>{int(float(tx['amount'])):,} SYP</code>"
+            f"⛔ <b>تم رفض طلب السحب</b>\n\n"
+            f"📍 رقم الطلب: <code>#{tx_id}</code>\n"
+            f"🖋️ سبب الرفض: {html.escape(reason)}\n\n"
+            f"🔷 <b>أُعيد إلى حسابك:</b> <code>{int(float(tx['amount'])):,} SYP</code>"
         ),
         label="notify_user(withdraw reject)"
     )
     await _send_with_retry(
         send_log_message(
             callback.bot,
-            f"⛔ <b>تم رفض سحب</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n🪙 المبلغ المعاد: <code>{int(float(tx['amount'])):,} SYP</code>\n🖋️ السبب: {reason}"
+            f"⛔ <b>تم رفض طلب السحب</b>\n\n"
+            f"📍 الطلب: <code>#{tx_id}</code>\n"
+            f"🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n"
+            f"🪙 المبلغ المعاد: <code>{int(float(tx['amount'])):,} SYP</code>\n"
+            f"🖋️ السبب: {html.escape(reason)}"
         ),
         label="send_log(withdraw reject)"
     )
@@ -1338,9 +1362,9 @@ async def adm_payment_addresses_callback(callback: CallbackQuery, state: FSMCont
     for item in addresses:
         source = "لوحة الأدمن" if item['source'] == 'database' else "Render"
         text += (
-            f"{item['label']}\n"
-            f"<code>{item['address'] or 'غير محدد'}</code>\n"
-            f"📍 <b>المصدر:</b> {source}\n\n"
+            f"💳 <b>{html.escape(str(item['label']))}</b>\n"
+            f"• العنوان: <code>{html.escape(str(item['address'] or 'غير محدد'))}</code>\n"
+            f"• المصدر: <b>{source}</b>\n\n"
         )
         rows.append([premium_button(text=f"🖋️ تعديل {item['label']}", callback_data=f"adm_pay_edit_{item['method']}")])
 
@@ -1367,10 +1391,10 @@ async def adm_pay_edit_callback(callback: CallbackQuery, state: FSMContext):
     await safe_edit_text(
         callback.message,
         f"🖋️ <b>تعديل عنوان الإيداع</b>\n\n"
-        f"💳 الطريقة: <b>{label}</b>\n"
-        f"📍 المصدر الحالي: <b>{source}</b>\n"
-        f"📍 العنوان الحالي:\n<code>{current or 'غير محدد'}</code>\n\n"
-        f"🔁 قيمة Render الاحتياطية:\n<code>{fallback or 'غير محددة'}</code>\n\n"
+        f"💳 الطريقة: <b>{html.escape(str(label))}</b>\n"
+        f"📍 المصدر الحالي: <b>{html.escape(str(source))}</b>\n"
+        f"📍 العنوان الحالي: <code>{html.escape(str(current or 'غير محدد'))}</code>\n"
+        f"🔁 قيمة Render الاحتياطية: <code>{html.escape(str(fallback or 'غير محددة'))}</code>\n\n"
         "أرسل العنوان أو الرقم الجديد كما تريد عرضه للمستخدمين:",
         parse_mode="HTML"
     )
@@ -1386,22 +1410,23 @@ async def process_payment_address_update(message: Message, state: FSMContext):
     method = data.get('payment_method')
     if method not in repo.PAYMENT_METHOD_LABELS:
         await state.clear()
-        await message.answer("🚧 انتهت صلاحية العملية. افتح إدارة عناوين الإيداع مجدداً.")
+        await message.answer("⚠️ <b>انتهت صلاحية العملية</b>\n\nافتح إدارة عناوين الإيداع من جديد للمتابعة.", parse_mode="HTML")
         return
 
     address = (message.text or '').strip()
     if not address:
-        await message.answer("⛔ أرسل عنواناً أو رقماً صحيحاً غير فارغ:")
+        await message.answer("⚠️ <b>العنوان مطلوب</b>\n\nأرسل عنواناً أو رقماً صحيحاً غير فارغ:")
         return
     if len(address) > 900:
-        await message.answer("⛔ العنوان طويل جداً. اختصره ثم أعد إرساله:")
+        await message.answer("⚠️ <b>العنوان طويل جداً</b>\n\nاختصره ثم أعد إرساله:")
         return
 
     await asyncio.to_thread(repo.set_payment_address, method, address, updated_by=message.from_user.id)
     label = repo.PAYMENT_METHOD_LABELS[method]
     await message.answer(
-        f"✔️ تم تحديث عنوان <b>{label}</b> بنجاح.\n\n"
-        f"العنوان الجديد الذي سيظهر للمستخدمين فوراً:\n<code>{address}</code>",
+        f"✔️ <b>تم تحديث عنوان الإيداع</b>\n\n"
+        f"💳 الطريقة: <b>{html.escape(str(label))}</b>\n"
+        f"العنوان الجديد الذي سيظهر للمستخدمين: <code>{html.escape(address)}</code>",
         parse_mode="HTML"
     )
     await state.clear()
@@ -1412,11 +1437,12 @@ async def adm_pay_reset_menu_callback(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
         return
     rows = []
-    text = "🔁 <b>إعادة عنوان إيداع لقيمة Render</b>\n\nاختر العنوان الذي تريد إعادته إلى القيمة الافتراضية:\n\n"
+    text = ("🔁 <b>إعادة عنوان إيداع لقيمة Render</b>\n\n"
+            "اختر طريقة الدفع التي تريد إعادة عنوانها إلى القيمة الافتراضية:\n\n")
     for method, label in repo.PAYMENT_METHOD_LABELS.items():
         source = await asyncio.to_thread(repo.get_payment_address_source, method)
         source_text = "لوحة الأدمن" if source == 'database' else "القيمة الافتراضية في Render"
-        text += f"{label}: <b>{source_text}</b>\n"
+        text += f"• <b>{html.escape(str(label))}:</b> {source_text}\n"
         rows.append([premium_button(text=f"🔁 {label}", callback_data=f"adm_pay_reset_{method}")])
     rows.append([premium_button(text="↩️ رجوع", callback_data="adm_payment_addresses")])
     await safe_edit_text(callback.message, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode="HTML")
@@ -1453,9 +1479,9 @@ async def adm_rates_menu_callback(callback: CallbackQuery):
     bot_settings = await asyncio.to_thread(repo.get_bot_settings)
     text = (
         "💹 <b>إعدادات أسعار الصرف</b>\n\n"
-        "1️⃣ <b>سعر iChancy:</b><code>1 ل.س جديدة = 1 ل.س جديدة</code> (ثابت)\n"
-        f"2️⃣ <b>سعر شراء الدولار (عند الإيداع):</b><code>{float(bot_settings['usd_buy_rate']):,.2f} ل.س</code>\n"
-        f"3️⃣ <b>سعر بيع الدولار (عند السحب):</b><code>{float(bot_settings['usd_sell_rate']):,.2f} ل.س</code>"
+        "• <b>سعر iChancy:</b> <code>1 ل.س جديدة = 1 ل.س جديدة</code> (ثابت)\n"
+        f"• <b>شراء الدولار عند الإيداع:</b> <code>{float(bot_settings['usd_buy_rate']):,.2f} ل.س</code>\n"
+        f"• <b>بيع الدولار عند السحب:</b> <code>{float(bot_settings['usd_sell_rate']):,.2f} ل.س</code>"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
@@ -1490,7 +1516,7 @@ async def process_new_exchange_rate(message: Message, state: FSMContext):
         return
     text = message.text.strip().replace(',', '')
     if not text.isdigit():
-        await message.answer("⛔ الرجاء إدخال أرقام صحيحة فقط:")
+        await message.answer("⚠️ <b>المدخل غير صحيح</b>\n\nأرسل أرقاماً فقط ثم أعد المحاولة:")
         return
     rate = int(text)
     await asyncio.to_thread(repo.update_bot_settings, exchange_rate=rate)
@@ -1515,7 +1541,7 @@ async def process_new_buy_rate(message: Message, state: FSMContext):
     try:
         rate = float(text)
     except ValueError:
-        await message.answer("⛔ أدخل قيمة رقمية صحيحة:")
+        await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأرسل رقماً صحيحاً للمتابعة:")
         return
     await asyncio.to_thread(repo.update_bot_settings, usd_buy_rate=rate)
     await message.answer(f"✔️ تم تحديث سعر الشراء عند الإيداع بنجاح إلى: <code>{rate:,} ل.س</code> للدولار", parse_mode="HTML")
@@ -1539,7 +1565,7 @@ async def process_new_sell_rate(message: Message, state: FSMContext):
     try:
         rate = float(text)
     except ValueError:
-        await message.answer("⛔ أدخل قيمة رقمية صحيحة:")
+        await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأرسل رقماً صحيحاً للمتابعة:")
         return
     await asyncio.to_thread(repo.update_bot_settings, usd_sell_rate=rate)
     await message.answer(f"✔️ تم تحديث سعر البيع عند السحب بنجاح إلى: <code>{rate:,} ل.س</code> للدولار", parse_mode="HTML")
@@ -1553,8 +1579,10 @@ async def adm_comm_menu_callback(callback: CallbackQuery, state: FSMContext):
     bot_settings = await asyncio.to_thread(repo.get_bot_settings)
     await safe_edit_text(
         callback.message,
-        f"🏷️ <b>عمولة السحب الحالية:</b><code>{float(bot_settings['withdraw_commission']):,.2f}%</code>\n\n"
-        "الرجاء إدخال نسبة العمولة الجديدة المئوية (أرقام فقط، مثال 10 لتعبر عن 10%):"
+        f"🏷️ <b>إعداد عمولة السحب</b>\n\n"
+        f"العمولة الحالية: <code>{float(bot_settings['withdraw_commission']):,.2f}%</code>\n\n"
+        "أرسل النسبة الجديدة بالأرقام فقط.\n"
+        "• مثال: <code>10</code> تعني عمولة 10%."
     )
     await state.set_state(AdminStates.entering_commission)
     await safe_answer_callback(callback)
@@ -1568,7 +1596,7 @@ async def process_new_commission(message: Message, state: FSMContext):
     try:
         comm = float(text)
     except ValueError:
-        await message.answer("⛔ أدخل نسبة مئوية صحيحة بالأرقام:")
+        await message.answer("⚠️ <b>النسبة غير صحيحة</b>\n\nأرسل نسبة مئوية بالأرقام فقط:")
         return
     await asyncio.to_thread(repo.update_bot_settings, withdraw_commission=comm)
     await message.answer(f"✔️ تم تحديث نسبة عمولة السحب بنجاح إلى: <code>{comm}%</code>", parse_mode="HTML")
@@ -1579,23 +1607,25 @@ async def process_new_commission(message: Message, state: FSMContext):
 async def adm_agent_bal_callback(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
         return
-    await safe_edit_text(callback.message, "⏳ جارٍ جلب رصيد محفظة الوكيل...")
+    await safe_edit_text(callback.message, "⏳ جارٍ جلب رصيد محفظة الوكيل… يرجى الانتظار.")
     balance = await ichancy_api_client.get_admin_balance()
     if balance is not None:
         await asyncio.to_thread(repo.update_bot_settings, agent_balance=int(balance))
         await safe_edit_text(
             callback.message,
-            f"🕹️ <b>رصيد محفظة الوكيل الحالي على iChancy:</b>\n\n"
+            f"🕹️ <b>رصيد محفظة الوكيل على iChancy</b>\n\n"
             f"🪙 الرصيد الفعلي: <code>{balance:,} ل.س جديدة</code>\n\n"
-            "تأكد دائماً من وجود رصيد كافٍ لتلبية طلبات شحن حسابات اللاعبين الفورية.",
+            "تأكد من توفر رصيد كافٍ لتلبية طلبات شحن حسابات اللاعبين.",
             reply_markup=get_admin_keyboard(),
             parse_mode="HTML"
         )
     else:
         await safe_edit_text(
             callback.message,
-            "⛔ <b>تعذّر الاتصال بلوحة iChancy لجلب الرصيد.</b>\n"
-            "تحقّق من بيانات AGENT_USERNAME وAGENT_PASSWORD ومن صلاحيات الوكيل. تُجدّد الرموز تلقائياً.",
+            "⛔ <b>تعذّر جلب رصيد محفظة الوكيل</b>\n\n"
+            "تعذّر الاتصال بلوحة iChancy.\n"
+            "• تحقّق من بيانات AGENT_USERNAME وAGENT_PASSWORD.\n"
+            "• تأكد من صلاحيات الوكيل؛ تُجدّد الرموز تلقائياً.",
             reply_markup=get_admin_keyboard(),
             parse_mode="HTML"
         )
@@ -1643,7 +1673,7 @@ async def adm_backup_now_callback(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
         return
     await safe_answer_callback(callback, "⏳ بدأ تجهيز النسخة...")
-    progress = await callback.message.answer("⏳ جارٍ بدء النسخ الاحتياطي...", parse_mode="HTML")
+    progress = await callback.message.answer("⏳ <b>جارٍ تجهيز النسخة الاحتياطية</b>\n\nقد يستغرق ذلك بعض الوقت؛ يرجى الانتظار.", parse_mode="HTML")
     await run_backup_and_send(callback.bot, progress_message=progress, trigger="نسخ فوري من الأدمن")
 
 
@@ -1668,10 +1698,10 @@ async def process_backup_interval(message: Message, state: FSMContext):
     try:
         days = int((message.text or "").strip())
     except ValueError:
-        await message.answer("⛔ أدخل عدداً صحيحاً من 1 إلى 365.")
+        await message.answer("⚠️ <b>العدد غير صحيح</b>\n\nأرسل عدداً صحيحاً بين 1 و365.")
         return
     if not 1 <= days <= 365:
-        await message.answer("⛔ يجب أن تكون المدة بين يوم واحد و365 يوماً.")
+        await message.answer("⚠️ <b>المدة خارج النطاق</b>\n\nأدخل مدة بين يوم واحد و365 يوماً.")
         return
     await state.update_data(backup_interval_days=days)
     await message.answer(
@@ -1822,9 +1852,12 @@ async def process_wheel_prize_value(message: Message, state: FSMContext):
         value = float((message.text or '').strip().replace(',', '.'))
         if value < 0: raise ValueError
     except ValueError:
-        await message.answer("⛔ أدخل قيمة رقمية صحيحة."); return
+        await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأرسل قيمة رقمية صحيحة ثم أعد المحاولة."); return
     await state.update_data(wheel_prize_value=value)
-    await message.answer("📈 أدخل وزن ظهور الهدية (مثال: <code>10</code>\nكلما زاد الوزن زادت فرصة الظهور.", parse_mode="HTML")
+    await message.answer("📈 <b>وزن ظهور الهدية</b>\n\n"
+        "أرسل قيمة رقمية موجبة.\n"
+        "مثال: <code>10</code>\n"
+        "كلما زاد الوزن، زادت فرصة ظهور الهدية.", parse_mode="HTML")
     await state.set_state(AdminStates.wheel_prize_weight)
 
 
@@ -1835,7 +1868,7 @@ async def process_wheel_prize_weight(message: Message, state: FSMContext):
         weight = float((message.text or '').strip().replace(',', '.'))
         if weight <= 0: raise ValueError
     except ValueError:
-        await message.answer("⛔ الوزن يجب أن يكون أكبر من صفر."); return
+        await message.answer("⚠️ <b>الوزن غير صالح</b>\n\nأدخل وزناً أكبر من صفر ثم أعد المحاولة."); return
     await state.update_data(wheel_prize_weight=weight)
     await message.answer("🏷️ أدخل اسم الهدية كما سيظهر للمستخدم. مثال: <code>رصيد فوري 1000</code>", parse_mode="HTML")
     await state.set_state(AdminStates.wheel_prize_label)
@@ -1848,8 +1881,10 @@ async def process_wheel_prize_label(message: Message, state: FSMContext):
     prize_id = await asyncio.to_thread(repo.create_wheel_prize, data['wheel_prize_type'], data['wheel_prize_value'], data['wheel_prize_weight'], label or WHEEL_PRIZE_TYPES[data['wheel_prize_type']], message.from_user.id)
     await state.clear()
     if not prize_id:
-        await message.answer("⛔ تعذّر حفظ الجائزة.", reply_markup=wheel_admin_keyboard()); return
-    await message.answer(f"✅ <b>تمت إضافة الهدية #{prize_id}</b>\n{html.escape(label)}\nسيتم إدراجها فوراً في العجلة.", reply_markup=wheel_admin_keyboard(), parse_mode="HTML")
+        await message.answer("⛔ <b>تعذّر حفظ الجائزة</b>\n\nتحقق من البيانات ثم أعد المحاولة.", reply_markup=wheel_admin_keyboard()); return
+    await message.answer(f"✅ <b>تمت إضافة الهدية #{prize_id}</b>\n\n"
+        f"🏷️ الاسم: {html.escape(label)}\n"
+        "🎡 ستُدرج فوراً في العجلة.", reply_markup=wheel_admin_keyboard(), parse_mode="HTML")
 
 
 @router.callback_query(F.data == "adm_wheel_prizes")
@@ -1895,7 +1930,7 @@ async def process_wheel_gift_user_id(message: Message, state: FSMContext):
     tid = (message.text or '').strip()
     user = await asyncio.to_thread(repo.get_user, tid)
     if not user:
-        await message.answer("⛔ لم يتم العثور على مستخدم بهذا المعرّف. أعد إرساله:"); return
+        await message.answer("⚠️ <b>المستخدم غير موجود</b>\n\nتحقق من المعرّف ثم أعد إرساله."); return
     await state.update_data(wheel_gift_user_id=tid, wheel_gift_username=user.get('telegram_username') or 'بدون معرف')
     await message.answer(f"👤 المستخدم: <b>{html.escape(user.get('telegram_username') or 'بدون معرف')}</b>\n🔖 ID: <code>{tid}</code>\n\nأرسل عدد اللفات التي تريد إهداءها:", parse_mode="HTML"); await state.set_state(AdminStates.wheel_gift_amount)
 
@@ -1907,10 +1942,10 @@ async def process_wheel_gift_amount(message: Message, state: FSMContext):
         amount = int((message.text or '').strip())
         if amount <= 0 or amount > 1000: raise ValueError
     except ValueError:
-        await message.answer("⛔ أدخل عدداً صحيحاً من 1 إلى 1000."); return
+        await message.answer("⚠️ <b>العدد غير صحيح</b>\n\nأرسل عدداً صحيحاً من 1 إلى 1000."); return
     data = await state.get_data(); result = await asyncio.to_thread(repo.gift_wheel_spins_atomic, data['wheel_gift_user_id'], amount, message.from_user.id); await state.clear()
     if not result.get('ok'):
-        await message.answer("⛔ تعذّر إهداء اللفات.", reply_markup=wheel_admin_keyboard()); return
+        await message.answer("⛔ <b>تعذّر إهداء اللفات</b>\n\nتحقق من المستخدم ثم أعد المحاولة.", reply_markup=wheel_admin_keyboard()); return
     await message.answer(f"✅ تمت إضافة <b>{amount}</b> لفة إلى المستخدم <code>{data['wheel_gift_user_id']}</code>.\nلفات المستخدم الحالية: <b>{result['current_spins']}</b>", reply_markup=wheel_admin_keyboard(), parse_mode="HTML")
 
 
@@ -1976,7 +2011,7 @@ async def process_bonus_title(message: Message, state: FSMContext):
         return
     title = (message.text or '').strip()
     if len(title) < 3:
-        await message.answer("⛔ اسم العرض قصير جداً. أرسل اسماً أوضح:")
+        await message.answer("⚠️ <b>اسم العرض قصير جداً</b>\n\nأرسل اسماً أوضح ثم أعد المحاولة.")
         return
     await state.update_data(bonus_title=title[:150])
     await message.answer(
@@ -1995,10 +2030,10 @@ async def process_bonus_percent(message: Message, state: FSMContext):
     try:
         percent = float(raw)
     except ValueError:
-        await message.answer("⛔ الرجاء إدخال نسبة رقمية صحيحة. مثال: <code>10</code>", parse_mode="HTML")
+        await message.answer("⚠️ <b>النسبة غير صحيحة</b>\n\nأدخل نسبة رقمية صحيحة، مثل <code>10</code>.", parse_mode="HTML")
         return
     if percent <= 0 or percent > 100:
-        await message.answer("⛔ يجب أن تكون النسبة أكبر من 0 ولا تتجاوز 100.")
+        await message.answer("⚠️ <b>النسبة خارج النطاق</b>\n\nأدخل نسبة أكبر من 0 ولا تتجاوز 100.")
         return
     await state.update_data(bonus_percent=percent)
 
@@ -2006,7 +2041,7 @@ async def process_bonus_percent(message: Message, state: FSMContext):
             for key, label in BONUS_PAYMENT_METHOD_LABELS.items()]
     rows.append([premium_button(text="⛔ إلغاء", callback_data="adm_bonus_menu")])
     await message.answer(
-        "💳 اختر طريقة الإيداع التي يطبق عليها البونص:",
+        "💳 <b>طريقة الإيداع للبونص</b>\n\nاختر طريقة الإيداع التي سيُطبّق عليها العرض.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=rows)
     )
 
@@ -2039,10 +2074,10 @@ async def process_bonus_min_amount(message: Message, state: FSMContext):
     try:
         min_amount = int(raw)
     except ValueError:
-        await message.answer("⛔ الرجاء إدخال رقم صحيح. مثال: <code>100000</code>", parse_mode="HTML")
+        await message.answer("⚠️ <b>المبلغ غير صحيح</b>\n\nأدخل رقماً صحيحاً، مثل <code>100000</code>.", parse_mode="HTML")
         return
     if min_amount < 0:
-        await message.answer("⛔ لا يمكن أن يكون الحد الأدنى سالباً.")
+        await message.answer("⚠️ <b>الحد الأدنى غير صالح</b>\n\nلا يمكن أن يكون سالباً؛ أدخل قيمة صحيحة.")
         return
     await state.update_data(bonus_min_amount=min_amount)
     await message.answer(
@@ -2065,7 +2100,7 @@ async def process_bonus_max_amount(message: Message, state: FSMContext):
         await message.answer("⛔ الرجاء إدخال رقم صحيح. مثال: <code>50000</code>", parse_mode="HTML")
         return
     if max_amount < 0:
-        await message.answer("⛔ لا يمكن أن يكون الحد الأعلى سالباً.")
+        await message.answer("⚠️ <b>الحد الأعلى غير صالح</b>\n\nلا يمكن أن يكون سالباً؛ أدخل قيمة صحيحة.")
         return
 
     data = await state.get_data()
@@ -2083,7 +2118,7 @@ async def process_bonus_max_amount(message: Message, state: FSMContext):
     )
 
     if not rule_id:
-        await message.answer("⛔ تعذّر إنشاء العرض. حاول مجدداً لاحقاً.")
+        await message.answer("⛔ <b>تعذّر إنشاء العرض</b>\n\nحاول مجدداً لاحقاً.")
         await state.clear()
         return
 
@@ -2208,11 +2243,11 @@ async def process_bot_gift_amount(message: Message, state: FSMContext):
         if amount <= 0:
             raise ValueError
     except ValueError:
-        await message.answer("⛔ الرجاء إدخال مبلغ صحيح بالأرقام فقط. مثال: <code>50000</code>", parse_mode="HTML")
+        await message.answer("⚠️ <b>المبلغ غير صحيح</b>\n\nأدخل مبلغاً بالأرقام فقط، مثل <code>50000</code>.", parse_mode="HTML")
         return
 
     if amount < 1000:
-        await message.answer("⛔ الحد الأدنى لقيمة كود الهدية هو <code>1,000 SYP</code>.", parse_mode="HTML")
+        await message.answer("⚠️ <b>قيمة الكود أقل من الحد الأدنى</b>\n\nالحد الأدنى لكود الهدية هو <code>1,000 SYP</code>.", parse_mode="HTML")
         return
 
     data = await state.get_data()
@@ -2223,7 +2258,7 @@ async def process_bot_gift_amount(message: Message, state: FSMContext):
 
     success, msg = await asyncio.to_thread(repo.create_bot_gift, message.from_user.id, amount, code)
     if not success:
-        await message.answer(f"⛔ {msg}")
+        await message.answer(f"⛔ <b>تعذّر إنشاء كود الهدية</b>\n\n{html.escape(str(msg))}", parse_mode="HTML")
         await state.clear()
         return
 
@@ -2342,7 +2377,8 @@ async def admin_broadcast_start_callback(callback: CallbackQuery, state: FSMCont
     if not await ensure_admin_callback(callback):
         return
     await state.clear()
-    await safe_edit_text(callback.message, "📣 <b>إرسال رسالة للمستخدمين</b>\n\nاختر نوع الرسالة:", reply_markup=_broadcast_setup_keyboard())
+    await safe_edit_text(callback.message, "📣 <b>إرسال رسالة للمستخدمين</b>\n\n"
+        "اختر نوع الرسالة، ثم حدّد الجمهور وأدخل العنوان والنص للمراجعة قبل الإرسال:", reply_markup=_broadcast_setup_keyboard())
     await safe_answer_callback(callback)
 
 
@@ -2355,7 +2391,8 @@ async def admin_broadcast_type_callback(callback: CallbackQuery, state: FSMConte
         await safe_answer_callback(callback, 'نوع رسالة غير صالح.', show_alert=True)
         return
     await state.update_data(broadcast_type=message_type)
-    await safe_edit_text(callback.message, "📣 <b>اختيار الجمهور</b>\n\nإلى من تريد إرسال الرسالة؟", reply_markup=_broadcast_audience_keyboard())
+    await safe_edit_text(callback.message, "👥 <b>اختيار الجمهور</b>\n\n"
+        "حدّد فئة المستخدمين التي ستصلها الرسالة:", reply_markup=_broadcast_audience_keyboard())
     await safe_answer_callback(callback)
 
 
@@ -2379,10 +2416,14 @@ async def admin_broadcast_title_message(message: Message, state: FSMContext):
         return
     title = (message.text or '').strip()
     if not title or len(title) > 200:
-        await message.answer('⛔ أرسل عنواناً صالحاً لا يتجاوز 200 محرف.')
+        await message.answer("⚠️ <b>العنوان غير صالح</b>\n\nأرسل عنواناً لا يتجاوز 200 محرف.", parse_mode="HTML")
         return
     await state.update_data(broadcast_title=title)
-    await message.answer('✍️ أرسل نص الرسالة الآن. يمكنك استخدام الإيموجيات المميزة والتنسيق كما تريد، وسيصل النص بنفس الشكل للمستخدمين.')
+    await message.answer(
+        "✍️ <b>نص الرسالة</b>\n\n"
+        "أرسل محتوى الرسالة الآن.\n"
+        "• يمكنك استخدام الإيموجيات والتنسيق.\n"
+        "• سيصل النص للمستخدمين بالشكل نفسه.", parse_mode='HTML')
     await state.set_state(AdminStates.broadcast_message)
 
 
@@ -2392,7 +2433,7 @@ async def admin_broadcast_message_message(message: Message, state: FSMContext):
         return
     raw_text = message.text or message.caption or ''
     if not raw_text.strip() or len(raw_text) > 3500:
-        await message.answer('⛔ الرسالة فارغة أو تتجاوز الحد المسموح (3500 محرف).')
+        await message.answer("⚠️ <b>نص الرسالة غير صالح</b>\n\nأرسل نصاً غير فارغ لا يتجاوز 3500 محرف.", parse_mode="HTML")
         return
     # html_text يحول custom_emoji entities إلى tg-emoji ويحافظ على التنسيق.
     message_html = getattr(message, 'html_text', None) or getattr(message, 'html_caption', None) or html.escape(raw_text)
@@ -2401,7 +2442,8 @@ async def admin_broadcast_message_message(message: Message, state: FSMContext):
     preview = _broadcast_text_for_bot(html.escape(str(data.get('broadcast_title') or 'تنبيه من الإدارة')), message_html, data.get('broadcast_type', 'announcement'))
     await message.answer(
         f"👁️ <b>معاينة الرسالة</b>\n\n{preview}\n\n"
-        f"👥 الجمهور: <b>{_BROADCAST_AUDIENCES.get(data.get('broadcast_audience'), '—')}</b>\n\nاختر الإجراء:",
+        f"👥 <b>الجمهور:</b> {_BROADCAST_AUDIENCES.get(data.get('broadcast_audience'), '—')}\n\n"
+        "راجع المحتوى والجمهور، ثم اختر الإجراء المناسب:",
         reply_markup=_broadcast_review_keyboard(), parse_mode='HTML'
     )
 
@@ -2431,10 +2473,17 @@ async def admin_broadcast_action_callback(callback: CallbackQuery, state: FSMCon
             logger.warning('Admin broadcast test failed: %s', exc)
             await safe_answer_callback(callback, '⛔ فشل إرسال التجربة.', show_alert=True)
         return
-    await safe_edit_text(callback.message, '🛫 جاري الإرسال التدريجي للمستخدمين...')
+    await safe_edit_text(callback.message, "🛫 <b>جارٍ إرسال الرسالة</b>\n\n"
+                         "سيتم الإرسال تدريجياً للمستخدمين. يرجى الانتظار حتى يظهر التقرير النهائي.", parse_mode="HTML")
     total, sent, failed = await _send_admin_broadcast(callback.bot, data, callback.from_user.id)
     await state.clear()
-    await safe_edit_text(callback.message, f"✔️ <b>اكتمل إرسال الرسالة</b>\n\n👥 المستهدفون: <code>{total:,}</code>\n✅ تم الإرسال: <code>{sent:,}</code>\n⛔ فشل: <code>{failed:,}</code>", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text='🏡 لوحة التحكم', callback_data='caesar_control_panel')]]))
+    await safe_edit_text(callback.message,
+        f"✔️ <b>اكتمل إرسال الرسالة</b>\n\n"
+        f"📊 <b>تقرير الإرسال</b>\n"
+        f"• المستهدفون: <code>{total:,}</code>\n"
+        f"• تم الإرسال: <code>{sent:,}</code>\n"
+        f"• تعذّر الإرسال: <code>{failed:,}</code>",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text='🏡 لوحة التحكم', callback_data='caesar_control_panel')]]), parse_mode="HTML")
     await safe_answer_callback(callback)
 
 
@@ -2471,7 +2520,7 @@ async def process_user_search(message: Message, state: FSMContext):
         return
     query = (message.text or '').strip()
     if not query:
-        await message.answer("⛔ أدخل قيمة للبحث:")
+        await message.answer("⚠️ <b>قيمة البحث مطلوبة</b>\n\nأدخل معرّف Telegram أو اسم المستخدم.")
         return
 
     users = await asyncio.to_thread(repo.search_user, query)
@@ -2535,7 +2584,7 @@ async def admin_user_view_callback(callback: CallbackQuery, state: FSMContext):
     tid = callback.data.replace("admuser_view_", "", 1)
     user = await asyncio.to_thread(repo.get_user, tid)
     if not user:
-        await safe_answer_callback(callback, "🚧 لم يتم العثور على المستخدم.", show_alert=True)
+        await safe_answer_callback(callback, "🔎 ما لقينا هالمستخدم.", show_alert=True)
         return
     await state.clear()
     await safe_edit_text(callback.message, _admin_user_profile_text(user), reply_markup=_admin_user_keyboard(user))
@@ -2549,7 +2598,7 @@ async def admin_user_history_callback(callback: CallbackQuery):
     tid = callback.data.replace("admuser_history_", "", 1)
     user = await asyncio.to_thread(repo.get_user, tid)
     if not user:
-        await safe_answer_callback(callback, "🚧 لم يتم العثور على المستخدم.", show_alert=True)
+        await safe_answer_callback(callback, "🔎 ما لقينا هالمستخدم.", show_alert=True)
         return
     history = await asyncio.to_thread(repo.get_user_transactions_history, tid, 50)
     lines = [f"🧾 <b>سجل عمليات المستخدم</b>\n👤 <code>{html.escape(str(user.get('telegram_username') or tid))}</code>\n"]
@@ -2573,7 +2622,7 @@ async def admin_user_ban_callback(callback: CallbackQuery):
         return
     invalidate_user_status_cache(tid)
     try:
-        await callback.bot.send_message(chat_id=tid, text=('⛔ تم حظر حسابك من استخدام البوت.' if banned else '✅ تم فك الحظر عن حسابك ويمكنك استخدام البوت مجدداً.'))
+        await callback.bot.send_message(chat_id=tid, text=('⛔ <b>تم حظر حسابك</b>\n\nلا يمكنك استخدام البوت حالياً.' if banned else '✅ <b>تم فك الحظر عن حسابك</b>\n\nيمكنك استخدام البوت مجدداً.'), parse_mode="HTML")
     except Exception:
         pass
     user = await asyncio.to_thread(repo.get_user, tid)
@@ -2607,19 +2656,25 @@ async def admin_user_amount_message(message: Message, state: FSMContext):
         if amount <= 0:
             raise ValueError
     except ValueError:
-        await message.answer('⛔ أدخل مبلغاً موجباً صحيحاً.')
+        await message.answer("⚠️ <b>المبلغ غير صالح</b>\n\nأدخل مبلغاً صحيحاً موجباً ثم أعد المحاولة.", parse_mode="HTML")
         return
     delta = amount if action == 'add' else -amount
     result = await asyncio.to_thread(repo.admin_adjust_user_balance, tid, delta, message.from_user.id)
     if not result:
-        await message.answer('⛔ تعذر تعديل الرصيد. تحقق من وجود المستخدم أو أن الخصم لا يتجاوز رصيده.')
+        await message.answer("⛔ <b>تعذّر تعديل الرصيد</b>\n\nتحقق من وجود المستخدم وأن الخصم لا يتجاوز رصيده.", parse_mode="HTML")
         return
     user = await asyncio.to_thread(repo.get_user, tid)
     try:
-        await message.bot.send_message(chat_id=tid, text=f"🔷 تم {'إضافة' if delta > 0 else 'خصم'} {amount:,} SYP من رصيدك.\nرصيدك الحالي: {int(user.get('bot_balance') or 0):,} ل.س")
+        await message.bot.send_message(chat_id=tid, text=f"🔷 <b>تحديث رصيدك</b>\n\n"
+        f"• {'أُضيف' if delta > 0 else 'خُصم'}: <code>{amount:,} SYP</code>\n"
+        f"• الرصيد الحالي: <code>{int(user.get('bot_balance') or 0):,} ل.س</code>", parse_mode="HTML")
     except Exception:
         pass
-    await message.answer(f"✔️ تم {'إضافة' if delta > 0 else 'حذف'} <code>{amount:,} SYP</code> وتسجيل العملية.\nالرصيد الجديد: <code>{int(user.get('bot_balance') or 0):,} SYP</code>", reply_markup=_admin_user_keyboard(user), parse_mode='HTML')
+    await message.answer(
+        f"✔️ <b>تم {'إضافة' if delta > 0 else 'حذف'} الرصيد وتسجيل العملية</b>\n\n"
+        f"🪙 المبلغ: <code>{amount:,} SYP</code>\n"
+        f"🔷 الرصيد الجديد: <code>{int(user.get('bot_balance') or 0):,} SYP</code>",
+        reply_markup=_admin_user_keyboard(user), parse_mode='HTML')
     await state.clear()
 
 
@@ -2632,7 +2687,7 @@ async def admin_user_message_callback(callback: CallbackQuery, state: FSMContext
         await safe_answer_callback(callback, 'المستخدم غير موجود.', show_alert=True)
         return
     await state.update_data(target_user_id=tid)
-    await safe_edit_text(callback.message, f"📨 أرسل الرسالة التي تريد توجيهها إلى المستخدم <code>{html.escape(tid)}</code>:", parse_mode='HTML')
+    await safe_edit_text(callback.message, f"📨 <b>إرسال رسالة للمستخدم</b>\n\nاكتب الرسالة التي تريد توجيهها إلى <code>{html.escape(tid)}</code>:", parse_mode='HTML')
     await state.set_state(AdminStates.user_message)
     await safe_answer_callback(callback)
 
@@ -2644,16 +2699,16 @@ async def admin_user_message_message(message: Message, state: FSMContext):
     data = await state.get_data()
     tid, text = data.get('target_user_id'), (message.text or '').strip()
     if not text or len(text) > 3500:
-        await message.answer('⛔ الرسالة فارغة أو أطول من الحد المسموح.')
+        await message.answer("⚠️ <b>الرسالة غير صالحة</b>\n\nلا يمكن أن تكون فارغة أو أطول من الحد المسموح.", parse_mode="HTML")
         return
     try:
-        await message.bot.send_message(chat_id=tid, text=f'📨 رسالة من الإدارة\n\n{text}')
+        await message.bot.send_message(chat_id=tid, text=f'📨 <b>رسالة من الإدارة</b>\n\n{html.escape(text)}', parse_mode="HTML")
     except Exception:
-        await message.answer('⛔ تعذر إرسال الرسالة. ربما قام المستخدم بحظر البوت.')
+        await message.answer("⛔ <b>تعذّر إرسال الرسالة</b>\n\nربما حظر المستخدم البوت؛ تحقق ثم أعد المحاولة.", parse_mode="HTML")
         await state.clear()
         return
     user = await asyncio.to_thread(repo.get_user, tid)
-    await message.answer('✔️ تم إرسال الرسالة بنجاح.', reply_markup=_admin_user_keyboard(user))
+    await message.answer("✅ <b>تم إرسال الرسالة للمستخدم</b>\n\nيمكنك متابعة المحادثة أو العودة إلى ملفه.", reply_markup=_admin_user_keyboard(user), parse_mode="HTML")
     await state.clear()
 
 
@@ -2664,16 +2719,17 @@ async def set_balance_callback(callback: CallbackQuery, state: FSMContext):
     telegram_id = callback.data.replace("setbal_", "")
     user = await asyncio.to_thread(repo.get_user, telegram_id)
     if not user:
-        await safe_answer_callback(callback, "🚧 لم يتم العثور على المستخدم.", show_alert=True)
+        await safe_answer_callback(callback, "🔎 ما لقينا هالمستخدم.", show_alert=True)
         return
     await state.update_data(target_user_id=telegram_id)
     await safe_edit_text(
         callback.message,
         f"🖋️ <b>تعديل رصيد المستخدم</b>\n\n"
-        f"🧑‍💼 <code>{telegram_id}</code> ({user.get('telegram_username') or 'بدون اسم'})\n"
-        f"🔷 <b>الرصيد الحالي:</b> <code>{int(user.get('bot_balance', 0)):,} SYP</code>\n\n"
-        f"أرسل الرصيد الجديد بالـ SYP (مثال: <code>50000</code>):\n"
-        f"<i>يمكن استخدام +5000 أو -3000 لإضافة/خصم نسبي</i>",
+        f"🧑‍💼 المستخدم: <code>{html.escape(str(telegram_id))}</code> — {html.escape(str(user.get('telegram_username') or 'بدون اسم'))}\n"
+        f"🔷 الرصيد الحالي: <code>{int(user.get('bot_balance', 0)):,} SYP</code>\n\n"
+        "أرسل الرصيد الجديد بالليرة السورية.\n"
+        "• مثال: <code>50000</code> لتعيين رصيد محدد.\n"
+        "• مثال: <code>-3000</code> لخصم مبلغ نسبي.",
         parse_mode="HTML"
     )
     await state.set_state(AdminStates.setting_balance)
@@ -2688,7 +2744,7 @@ async def process_set_balance(message: Message, state: FSMContext):
     telegram_id = data.get('target_user_id')
     user = await asyncio.to_thread(repo.get_user, telegram_id)
     if not user:
-        await message.answer("🚧 المستخدم لم يعد موجوداً.")
+        await message.answer("🚧 <b>المستخدم غير موجود</b>\n\nتعذّر العثور عليه؛ أعد البحث ثم حاول مجدداً.")
         await state.clear()
         return
 
@@ -2699,7 +2755,7 @@ async def process_set_balance(message: Message, state: FSMContext):
         if value < 0:
             raise ValueError
     except ValueError:
-        await message.answer("⛔ الرجاء إدخال رقم صحيح:")
+        await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأدخل رقماً صحيحاً ثم أعد المحاولة.")
         return
 
     old_balance = int(user.get('bot_balance', 0))
@@ -2711,7 +2767,7 @@ async def process_set_balance(message: Message, state: FSMContext):
         action = f"تعيين إلى {value:,}"
 
     if new_balance < 0:
-        await message.answer(f"⛔ الرصيد الناتج سالب ({new_balance:,}). غير مسموح.")
+        await message.answer(f"⛔ <b>الرصيد الناتج غير مسموح</b>\n\nالقيمة بعد التعديل: <code>{new_balance:,}</code>\nلا يمكن أن يصبح الرصيد سالباً.", parse_mode="HTML")
         return
 
     await asyncio.to_thread(repo.set_user_balance, telegram_id, new_balance)
@@ -2734,7 +2790,7 @@ async def process_set_balance(message: Message, state: FSMContext):
 async def adm_close_panel_callback(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
         return
-    await safe_edit_text(callback.message, "🔐 تم إغلاق لوحة تحكم الأدمن بنجاح.")
+    await safe_edit_text(callback.message, "🔐 <b>تم إغلاق لوحة التحكم</b>\n\nيمكنك فتحها مجدداً باستخدام /admin.")
     await safe_answer_callback(callback)
 
 
@@ -3134,7 +3190,7 @@ async def _process_lb_value(message: Message, state: FSMContext, apply_func, suc
         if value < 0:
             raise ValueError("negative")
     except (ValueError, TypeError):
-        await message.answer("🚧 أدخل رقماً صحيحاً غير سالب، ثم أعد المحاولة أو أرسل /cancel.")
+        await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأدخل رقماً صحيحاً غير سالب، أو أرسل /cancel للإلغاء.")
         return
     await asyncio.to_thread(apply_func, value)
     await state.clear()

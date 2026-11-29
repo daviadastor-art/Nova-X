@@ -6,6 +6,7 @@ import re
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command, CommandObject
 from config import settings
 from config.currency import format_new
@@ -13,6 +14,9 @@ import database.repository as repo
 from telegram_bot.keyboards.inline import (
     get_main_menu_keyboard,
     get_terms_keyboard,
+    get_captcha_keyboard,
+    get_captcha_revealed_keyboard,
+    get_ai_assistant_keyboard,
 )
 from telegram_bot.middlewares.terms_check import (
     get_terms_text,
@@ -23,6 +27,10 @@ from telegram_bot.miniapp_shortcuts import resolve_miniapp_shortcut
 
 router = Router()
 logger = logging.getLogger(__name__)
+
+
+class AIAssistantState(StatesGroup):
+    waiting_for_question = State()
 
 # 🛠️ إصلاح: قائمة الأدمن مع التسامح مع عدم وجود ADMIN_IDS في الإعدادات
 ADMIN_IDS = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
@@ -262,6 +270,31 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
 
     # المستخدم العادي لا يرى القائمة الرئيسية قبل قبول الشروط
     if not is_admin_user(user_id) and user and not user.get('terms_accepted'):
+        # ─── فحص الكابتشا قبل الشروط للمستخدم الجديد ───
+        from telegram_bot.middlewares.captcha import (
+            is_captcha_solved as _captcha_solved,
+            captcha_needs_refresh as _captcha_needs_refresh,
+            start_captcha as _start_captcha,
+            is_captcha_locked as _is_captcha_locked,
+            get_masked_display as _get_masked_display,
+        )
+        if not _captcha_solved(telegram_id):
+            if _captcha_needs_refresh(telegram_id):
+                _start_captcha(telegram_id)
+            locked, wait = _is_captcha_locked(telegram_id)
+            if locked:
+                await message.answer(
+                    f"⏳ <b>تجاوزت عدد المحاولات المسموحة.</b>\n\n"
+                    f"يرجى الانتظار <code>{wait}</code> ثانية ثم اضغط 🔄 كود جديد.",
+                    reply_markup=get_captcha_revealed_keyboard(),
+                    parse_mode="HTML"
+                )
+                return
+            from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
+            captcha_text = get_captcha_prompt_text(telegram_id)
+            await message.answer(captcha_text, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
+            return
+        # الكابتشا محلول → اعرض الشروط
         await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode="HTML")
         return
 
@@ -348,3 +381,134 @@ async def handle_web_app_data(message: Message):
             await show_main_menu(message, telegram_id, edit=False)
         else:
             await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode="HTML")
+
+
+# ================================================================
+# ✔️ كابتشا — إظهار الكود، كود جديد، والتحقق من إدخال المستخدم
+# ================================================================
+
+@router.callback_query(F.data == "captcha_reveal")
+async def captcha_reveal_callback(callback: CallbackQuery):
+    """عند لمس زر إظهار الكود: يظهر الكود للمستخدم."""
+    telegram_id = str(callback.from_user.id)
+    from telegram_bot.middlewares.captcha import reveal_captcha, get_masked_display
+    from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
+
+    ok = reveal_captcha(telegram_id)
+    if not ok:
+        # الكود منتهي أو غير موجود → ولّد كود جديد
+        from telegram_bot.middlewares.captcha import start_captcha
+        start_captcha(telegram_id)
+
+    prompt = get_captcha_prompt_text(telegram_id)
+    try:
+        await callback.message.edit_text(prompt, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
+    except Exception:
+        pass
+    await callback.answer("👁️ تم إظهار الكود — اكتبه الآن!")
+
+
+@router.callback_query(F.data == "captcha_refresh")
+async def captcha_refresh_callback(callback: CallbackQuery):
+    """زر 🔄 كود جديد: يولّد كود جديد."""
+    telegram_id = str(callback.from_user.id)
+    from telegram_bot.middlewares.captcha import regenerate_captcha
+    from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
+
+    regenerate_captcha(telegram_id)
+    prompt = get_captcha_prompt_text(telegram_id)
+    try:
+        await callback.message.edit_text(prompt, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
+    except Exception:
+        pass
+    await callback.answer("🔄 تم توليد كود جديد!")
+
+
+# ================================================================
+# ✔️ المساعد الذكي — المدعوب بـ Groq AI
+# ================================================================
+
+@router.callback_query(F.data == "ai_assistant_open")
+async def ai_assistant_open_callback(callback: CallbackQuery, state: FSMContext):
+    """فتح واجهة المساعد الذكي."""
+    telegram_id = str(callback.from_user.id)
+    from telegram_bot.ai_assistant import clear_conversation
+
+    # مسح أي محادثة سابقة عند فتح المساعد من جديد
+    clear_conversation(telegram_id)
+
+    await state.set_state(AIAssistantState.waiting_for_question)
+
+    text = (
+        "🤖 <b>المساعد الذكي</b>\n\n"
+        "مرحباً! أنا مساعدك الذكي في بوت Jude Robert.\n"
+        "اسألني أي سؤال حول البوت وخدماته:\n\n"
+        "• كيف أشحن رصيدي؟\n• كيف أسحب من iChancy؟\n• ما هي عجلة الحظ؟\n• كيف تعمل الإحالات؟\n\n"
+        "✍️ اكتب سؤالك الآن، وسأجيبك فوراً."
+    )
+    try:
+        await callback.message.edit_text(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
+    except Exception:
+        await callback.message.answer(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
+    await callback.answer("🤖 المساعد الذكي جاهز!")
+
+
+@router.callback_query(F.data == "ai_assistant_clear")
+async def ai_assistant_clear_callback(callback: CallbackQuery, state: FSMContext):
+    """مسح محادثة المساعد الذكي."""
+    telegram_id = str(callback.from_user.id)
+    from telegram_bot.ai_assistant import clear_conversation
+
+    clear_conversation(telegram_id)
+    await state.set_state(AIAssistantState.waiting_for_question)
+
+    text = (
+        "🤖 <b>تم مسح المحادثة.</b>\n\n"
+        "اكتب سؤالك الجديد الآن."
+    )
+    try:
+        await callback.message.edit_text(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
+    except Exception:
+        await callback.message.answer(text, reply_markup=get_ai_assistant_keyboard(), parse_mode="HTML")
+    await callback.answer("🧹 تم مسح المحادثة.")
+
+
+@router.message(AIAssistantState.waiting_for_question)
+async def ai_assistant_answer_handler(message: Message, state: FSMContext):
+    """استقبال سؤال المستخدم وإرساله إلى Groq AI."""
+    telegram_id = str(message.from_user.id)
+    question = (message.text or '').strip()
+
+    if not question:
+        return
+
+    if question.startswith('/'):
+        # أمر → الخروج من وضع المساعد
+        await state.clear()
+        return
+
+    from telegram_bot.ai_assistant import ask_groq, get_conversation, add_to_conversation
+
+    # إظهار مؤشر "كتابة..."
+    await message.answer_chat_action(action="typing")
+
+    # إرسال السؤال إلى Groq
+    history = get_conversation(telegram_id)
+    answer = await ask_groq(question, conversation_history=history)
+
+    # حفظ في سجل المحادثة
+    add_to_conversation(telegram_id, 'user', question)
+    add_to_conversation(telegram_id, 'assistant', answer)
+
+    # إرسال الإجابة مع لوحة الأزرار
+    try:
+        await message.answer(
+            f"🤖 <b>المساعد الذكي:</b>\n\n{html.escape(answer)}",
+            reply_markup=get_ai_assistant_keyboard(),
+            parse_mode="HTML"
+        )
+    except Exception:
+        await message.answer(
+            f"🤖 المساعد الذكي:\n\n{answer}",
+            reply_markup=get_ai_assistant_keyboard()
+        )

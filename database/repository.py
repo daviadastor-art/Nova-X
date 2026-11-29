@@ -603,8 +603,10 @@ def complete_oxapay_payment_atomic(payload):
                 WHERE id = %s""",
             (tx_hash, Json(payload), deposit_added if bonus_added > 0 else 0, int(tx_id))
         )
+        daily_spin_added, total_deposits = _grant_daily_deposit_spin(cursor, telegram_id, tx_id)
         conn.commit()
         return {'ok': True, 'tx_id': tx_id, 'telegram_id': str(telegram_id),
+                'daily_spin_added': daily_spin_added, 'total_deposits': total_deposits,
                 'deposit_added': deposit_added, 'bonus_added': bonus_added,
                 'new_balance': new_balance, 'tx_hash': tx_hash}
     except Exception as exc:
@@ -1219,10 +1221,13 @@ def approve_deposit_atomic(telegram_id, deposit_amount, bonus_amount, tx_id, rev
                WHERE id = %s""",
             (str(reviewed_by) if reviewed_by else None, bonus_base_added, int(tx_id))
         )
+        daily_spin_added, total_deposits = _grant_daily_deposit_spin(cursor, tid, tx_id)
 
         conn.commit()
         return {
             'ok': True,
+            'daily_spin_added': daily_spin_added,
+            'total_deposits': total_deposits,
             'new_balance': new_balance,
             'new_bonus_balance': new_bonus_balance,
             'deposit_added': deposit_added,
@@ -4274,6 +4279,11 @@ def spin_wheel_atomic(telegram_id, deposit_tx_id, deposit_amount):
         conn = DatabaseManager.get_connection()
         cursor = conn.cursor()
 
+        eligible, total_deposits = _wheel_deposit_eligibility(cursor, tid)
+        if not eligible:
+            conn.rollback()
+            return {'ok': False, 'reason': 'deposit_required', 'total_deposits': total_deposits}
+
         # التأكد من عدم الدوران المزدوج
         cursor.execute(
             "SELECT id FROM wheel_spins WHERE telegram_id = %s AND deposit_tx_id = %s FOR UPDATE",
@@ -4357,7 +4367,7 @@ def get_wheel_stats():
 
 # ==================== 🎡 عجلة الحظ الجديدة ====================
 WHEEL_SPIN_PRICE = 250
-WHEEL_LOSS_THRESHOLD = 500
+WHEEL_DEPOSIT_THRESHOLD = 500
 
 
 def _ensure_wheel_wallet(cursor, telegram_id):
@@ -4365,35 +4375,40 @@ def _ensure_wheel_wallet(cursor, telegram_id):
                       ON CONFLICT (telegram_id) DO NOTHING""", (str(telegram_id),))
 
 
-def _wheel_daily_loss(cursor, telegram_id):
+def _wheel_eligible_deposit_total(cursor, telegram_id):
     cursor.execute(
-        """SELECT
-             COALESCE(SUM(CASE WHEN type = 'deposit_to_game' AND status IN ('completed','approved') THEN COALESCE(original_amount, amount) ELSE 0 END), 0),
-             COALESCE(SUM(CASE WHEN type = 'withdraw_from_game' AND status IN ('completed','approved') THEN COALESCE(converted_amount_syp, amount) ELSE 0 END), 0),
-             COALESCE((SELECT game_balance FROM users WHERE telegram_id = %s), 0)
-           FROM transactions WHERE user_telegram_id = %s
-             AND created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day'""",
-        (str(telegram_id), str(telegram_id)),
+        """SELECT COALESCE(SUM(amount), 0) FROM transactions
+           WHERE user_telegram_id = %s AND type = 'deposit_bot' AND status = 'approved'""",
+        (str(telegram_id),),
     )
-    row = cursor.fetchone() or (0, 0, 0)
-    return max(int(float(row[0] or 0)) - int(float(row[1] or 0)) - int(row[2] or 0), 0)
+    row = cursor.fetchone()
+    return int(float(row[0] or 0)) if row else 0
 
 
-def _ensure_daily_loss_spin(cursor, telegram_id):
-    loss = _wheel_daily_loss(cursor, telegram_id)
-    if loss <= WHEEL_LOSS_THRESHOLD:
-        return False, loss
+def _grant_daily_deposit_spin(cursor, telegram_id, deposit_tx_id):
+    """Grant at most one free spin per Syria-local day after qualifying deposit approval."""
+    total = _wheel_eligible_deposit_total(cursor, telegram_id)
+    if total <= WHEEL_DEPOSIT_THRESHOLD:
+        return False, total
     today = get_syria_now().date()
     cursor.execute(
-        """INSERT INTO wheel_loss_rewards (telegram_id, reward_date, loss_amount, spins_added)
-           VALUES (%s, %s, %s, 1) ON CONFLICT (telegram_id, reward_date) DO NOTHING RETURNING id""",
-        (str(telegram_id), today, loss),
+        """INSERT INTO wheel_deposit_rewards (telegram_id, reward_date, deposit_tx_id)
+           VALUES (%s, %s, %s) ON CONFLICT DO NOTHING RETURNING id""",
+        (str(telegram_id), today, int(deposit_tx_id)),
     )
     created = cursor.fetchone() is not None
     if created:
         _ensure_wheel_wallet(cursor, telegram_id)
-        cursor.execute("UPDATE wheel_wallets SET free_spins = free_spins + 1, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = %s", (str(telegram_id),))
-    return created, loss
+        cursor.execute(
+            "UPDATE wheel_wallets SET free_spins = free_spins + 1, updated_at = CURRENT_TIMESTAMP WHERE telegram_id = %s",
+            (str(telegram_id),),
+        )
+    return created, total
+
+
+def _wheel_deposit_eligibility(cursor, telegram_id):
+    total = _wheel_eligible_deposit_total(cursor, telegram_id)
+    return total > WHEEL_DEPOSIT_THRESHOLD, total
 
 
 def _wheel_current_spins(cursor, telegram_id):
@@ -4411,7 +4426,7 @@ def get_wheel_user_state(telegram_id, include_history=True):
         if not cursor.fetchone():
             conn.rollback(); return None
         _ensure_wheel_wallet(cursor, telegram_id)
-        daily_added, daily_loss = _ensure_daily_loss_spin(cursor, telegram_id)
+        eligible, total_deposits = _wheel_deposit_eligibility(cursor, telegram_id)
         cursor.execute("SELECT COALESCE(wheel_enabled, TRUE) FROM user_features_settings WHERE id = 1")
         wheel_enabled = bool((cursor.fetchone() or (True,))[0])
         cursor.execute("SELECT paid_spins, free_spins, luck_boost, total_spins FROM wheel_wallets WHERE telegram_id = %s", (str(telegram_id),))
@@ -4429,8 +4444,8 @@ def get_wheel_user_state(telegram_id, include_history=True):
         conn.commit()
         return {'paid_spins': int(wallet[0] or 0), 'free_spins': int(wallet[1] or 0),
                 'current_spins': int(wallet[0] or 0) + int(wallet[1] or 0), 'luck_boost': float(wallet[2] or 0),
-                'used_spins': int(wallet[3] or 0), 'daily_loss': int(daily_loss),
-                'daily_loss_threshold': WHEEL_LOSS_THRESHOLD, 'daily_gift_added': bool(daily_added),
+                'used_spins': int(wallet[3] or 0), 'eligible': eligible,
+                'total_deposits': total_deposits, 'deposit_threshold': WHEEL_DEPOSIT_THRESHOLD,
                 'price': WHEEL_SPIN_PRICE, 'wheel_enabled': wheel_enabled, 'prizes': prizes, 'history': history}
     except Exception as exc:
         if conn: conn.rollback()
@@ -4453,6 +4468,9 @@ def buy_wheel_spin_atomic(telegram_id):
         user = cursor.fetchone()
         if not user:
             conn.rollback(); return {'ok': False, 'reason': 'user_not_found'}
+        eligible, total_deposits = _wheel_deposit_eligibility(cursor, telegram_id)
+        if not eligible:
+            conn.rollback(); return {'ok': False, 'reason': 'deposit_required', 'total_deposits': total_deposits}
         balance = int(user[0] or 0)
         if balance < WHEEL_SPIN_PRICE:
             conn.rollback(); return {'ok': False, 'reason': 'insufficient_balance', 'balance': balance}
@@ -4484,8 +4502,10 @@ def spin_wheel_wallet_atomic(telegram_id):
         cursor.execute("SELECT 1 FROM users WHERE telegram_id = %s FOR UPDATE", (str(telegram_id),))
         if not cursor.fetchone():
             conn.rollback(); return {'ok': False, 'reason': 'user_not_found'}
+        eligible, total_deposits = _wheel_deposit_eligibility(cursor, telegram_id)
+        if not eligible:
+            conn.rollback(); return {'ok': False, 'reason': 'deposit_required', 'total_deposits': total_deposits}
         _ensure_wheel_wallet(cursor, telegram_id)
-        _ensure_daily_loss_spin(cursor, telegram_id)
         cursor.execute("SELECT paid_spins, free_spins, luck_boost FROM wheel_wallets WHERE telegram_id = %s FOR UPDATE", (str(telegram_id),))
         wallet = cursor.fetchone() or (0, 0, 0)
         paid, free, luck = int(wallet[0] or 0), int(wallet[1] or 0), float(wallet[2] or 0)

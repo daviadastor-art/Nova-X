@@ -3165,6 +3165,7 @@ async def user_buy_wheel_spin_handler(request):
                 'insufficient_balance': 'رصيدك غير كافٍ. سعر اللفة 250 ل.س جديدة.',
                 'user_not_found': 'المستخدم غير موجود.',
                 'disabled': 'عجلة الحظ متوقفة حالياً من لوحة الإدارة.',
+                'deposit_required': 'تُفتح العجلة بعد أن يتجاوز مجموع إيداعاتك المؤكدة 500 ل.س.',
             }
             return web.json_response({'error': messages.get(result.get('reason'), 'تعذّر شراء اللفة.')}, status=400)
         return web.json_response(result)
@@ -3180,7 +3181,8 @@ async def user_wallet_spin_handler(request):
     try:
         result = await asyncio.to_thread(repo.spin_wheel_wallet_atomic, telegram_id)
         if not result.get('ok'):
-            messages = {'no_spins': 'لا توجد لفات حالياً. اشترِ لفة أو انتظر هدية الخسارة اليومية.',
+            messages = {'no_spins': 'لا توجد لفات حالياً. احصل على لفة من إيداع مؤهل أو اشترِ لفة.',
+                        'deposit_required': 'تُفتح العجلة بعد أن يتجاوز مجموع إيداعاتك المؤكدة 500 ل.س.',
                         'no_prizes': 'لا توجد جوائز مفعّلة حالياً.',
                         'disabled': 'عجلة الحظ متوقفة حالياً من لوحة الإدارة.'}
             return web.json_response({'error': messages.get(result.get('reason'), 'تعذّر تدوير العجلة.')}, status=400)
@@ -3375,7 +3377,10 @@ async def user_spin_wheel_handler(request):
         if payload.get('deposit_tx_id'):
             result = await asyncio.to_thread(repo.spin_wheel_wallet_atomic, telegram_id)
             if not result.get('ok'):
-                return web.json_response({'error': 'لا توجد لفة متاحة حالياً. اشترِ لفة أو انتظر هدية الخسارة اليومية.'}, status=400)
+                message = ('تُفتح العجلة بعد أن يتجاوز مجموع إيداعاتك المؤكدة 500 ل.س.'
+                           if result.get('reason') == 'deposit_required'
+                           else 'لا توجد لفة متاحة حالياً. احصل على لفة من إيداع مؤهل أو اشترِ لفة.')
+                return web.json_response({'error': message}, status=400)
             return web.json_response(result)
         deposit_tx_id = int(payload.get('deposit_tx_id') or 0)
         if not deposit_tx_id:

@@ -781,6 +781,18 @@ class DatabaseManager:
         );
         """
 
+        wheel_deposit_rewards_table = """
+        CREATE TABLE IF NOT EXISTS wheel_deposit_rewards (
+            id BIGSERIAL PRIMARY KEY,
+            telegram_id VARCHAR(50) NOT NULL,
+            reward_date DATE NOT NULL,
+            deposit_tx_id BIGINT NOT NULL,
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(telegram_id, reward_date),
+            UNIQUE(deposit_tx_id)
+        );
+        """
+
         insert_default_wheel_prizes = """
         INSERT INTO wheel_prizes (prize_type, prize_value, weight, label, created_by)
         SELECT * FROM (VALUES
@@ -982,6 +994,7 @@ class DatabaseManager:
             *alter_users_wheel_rewards,
             wheel_wallets_table,
             wheel_loss_rewards_table,
+            wheel_deposit_rewards_table,
             insert_default_wheel_prizes,
             alter_users_wheel_bonus,
             *alter_wheel_spins_columns,

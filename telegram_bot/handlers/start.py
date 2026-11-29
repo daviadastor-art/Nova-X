@@ -136,24 +136,24 @@ async def show_main_menu(message: Message, user_id, edit: bool = False, user_rec
     # نستخدم إيموجيات Unicode واضحة دائماً كي لا تختفي البطاقة عند رفض Telegram
     # لوسوم الإيموجيات المخصصة.
     text = (
-        "☕ <b>مساء الخير، أهلاً فيك في Jude Robert!</b>\n"
-        "كل شي جاهز — اختر الخدمة اللي بدك ياها من الأزرار بالأسفل.\n"
+        "✨ <b>أهلاً بك في Jude Robert</b>\n"
+        "حسابك وخدماتك في مكان واحد — اختر ما تحتاجه من القائمة أدناه.\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
-        "💠 <b>أرصدتك</b>\n"
+        "💰 <b>الأرصدة</b>\n"
         "<blockquote>"
         f"💎 رصيد البوت: <code>{bot_balance:,} ل.س جديدة</code>\n"
         f"🎮 رصيد iChancy: <code>{game_balance:,} ل.س جديدة</code>"
         "</blockquote>\n"
-        "👤 <b>بيانات حسابك</b>\n"
+        "👤 <b>الحساب</b>\n"
         "<blockquote>"
         f"🆔 Telegram ID: <code>{html.escape(str(user_id))}</code>\n"
         f"👤 حسابك: {account_line}\n"
         f"🔗 اسم حساب iChancy: <code>{ichancy_line}</code>\n"
         f"🪪 iChancy ID: <code>{player_line}</code>"
         "</blockquote>\n"
-        "🕘 <b>آخر عملية</b>\n"
+        "🕘 <b>آخر نشاط</b>\n"
         f"<blockquote>{html.escape(last_operation)}</blockquote>\n"
-        "✨ <i>اختر الخدمة المطلوبة من الأزرار بالأسفل</i>\n"
+        "👇 <i>اختر الخدمة التي تريدها من الأزرار بالأسفل</i>\n"
         "━━━━━━━━━━━━━━━━━━"
     )
 
@@ -313,8 +313,8 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
             locked, wait = _is_captcha_locked(telegram_id)
             if locked:
                 await message.answer(
-                    f"⏳ <b>تجاوزت عدد المحاولات المسموحة.</b>\n\n"
-                    f"يرجى الانتظار <code>{wait}</code> ثانية ثم اضغط 🔄 كود جديد.",
+                    f"⏳ <b>استنفدت محاولات التحقق المسموح بها.</b>\n\n"
+                    f"انتظر <code>{wait}</code> ثانية، ثم اضغط «🔄 إنشاء رمز جديد».",
                     reply_markup=get_captcha_revealed_keyboard(),
                     parse_mode="HTML"
                 )
@@ -434,7 +434,7 @@ async def captcha_reveal_callback(callback: CallbackQuery):
         await callback.message.edit_text(prompt, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
     except Exception:
         pass
-    await callback.answer("👁️ تم إظهار الكود — اكتبه الآن!")
+    await callback.answer("👁️ ظهر رمز التحقق؛ أرسله هنا كما هو.")
 
 
 @router.callback_query(F.data == "captcha_refresh")
@@ -450,7 +450,7 @@ async def captcha_refresh_callback(callback: CallbackQuery):
         await callback.message.edit_text(prompt, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
     except Exception:
         pass
-    await callback.answer("🔄 تم توليد كود جديد!")
+    await callback.answer("🔄 تم إنشاء رمز تحقق جديد.")
 
 
 # ================================================================

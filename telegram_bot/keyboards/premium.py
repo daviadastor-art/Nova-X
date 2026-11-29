@@ -59,6 +59,7 @@ PREMIUM_EMOJI = {
     "document": "5444856076954520455",   # 🧾 Finance
     "prediction": "5310278924616356636", # 🎯 Finance
     "history": "5274055917766202507",    # 📅 Finance
+    "wheel": "5859717477860122503",      # JudeSpin
 }
 
 # Prefixes are intentionally explicit. When Telegram accepts the premium
@@ -71,7 +72,7 @@ PREFIX_TO_ICON = {
     "⬆": "deposit", "🪙": "balance", "💼": "wallet", "🧧": "gift",
     "🎁": "gift", "💎": "bonus", "🎮": "game", "🕹": "game", "👾": "game",
     "👤": "account", "📇": "account", "🧭": "account", "🤝": "referrals",
-    "🪙": "balance", "🏆": "leaderboard", "🥇": "leaderboard", "🏅": "leaderboard",
+    "🏆": "leaderboard", "🥇": "leaderboard", "🏅": "leaderboard",
     "🎉": "contest", "✨": "contest", "💬": "support", "📨": "contact",
     "✉": "contact", "📖": "guide", "📚": "guide", "🌐": "website",
     "🔗": "website", "📲": "download", "⚙": "settings", "🔧": "settings",
@@ -103,25 +104,34 @@ def _icon_for_text(text: object) -> str | None:
         return PREMIUM_EMOJI["deposit"]
     if "حساب ichancy" in lowered or "ألعاب ichancy" in lowered:
         return PREMIUM_EMOJI["ichancy"]
-    # Meaning wins over a reused visible emoji (e.g. 📨 شحن vs 📨 تواصل).
-    if "شحن" in value or "إيداع" in value:
+    # Arabic labels are commonly written with spelling variants; classify
+    # actions by meaning before falling back to their visible leading glyph.
+    if any(word in value for word in ("شحن", "إيداع", "ايداع", "إضافة رصيد", "اضافة رصيد")):
         return PREMIUM_EMOJI["deposit"]
-    if "سحب" in value:
+    if any(word in value for word in ("سحب", "تحويل للخارج")):
         return PREMIUM_EMOJI["withdraw"]
-    if "إحالة" in value or "الإحالات" in value:
+    if any(word in value for word in ("إحالة", "احالة", "الإحالات", "الاحالات", "دعوة الأصدقاء")):
         return PREMIUM_EMOJI["referrals"]
-    if "سجل" in value or "تاريخ" in value:
+    if any(word in value for word in ("سجل", "تاريخ", "العمليات السابقة")):
         return PREMIUM_EMOJI["history"]
-    if "دعم" in value:
+    if any(word in value for word in ("دعم", "مساعدة", "مساعد")):
         return PREMIUM_EMOJI["support"]
-    if "تواصل" in value or "رسالة" in value:
+    if any(word in value for word in ("تواصل", "رسالة", "اتصل بنا", "راسلنا")):
         return PREMIUM_EMOJI["contact"]
+    if any(word in value for word in ("حذف", "إلغاء", "الغاء", "رفض", "إغلاق", "اغلاق")):
+        return PREMIUM_EMOJI["cancel"]
+    if any(word in value for word in ("تأكيد", "تاكيد", "موافق", "اعتماد", "إرسال", "ارسال", "إنشاء", "انشاء")):
+        return PREMIUM_EMOJI["confirm"]
+    if any(word in value for word in ("الرئيسية", "عودة", "رجوع", "تنقل", "القائمة")):
+        return PREMIUM_EMOJI["home"]
+    if any(word in value for word in ("الشروط", "شرح", "شروحات", "دليل", "تعليمات")):
+        return PREMIUM_EMOJI["guide"]
     for prefix in _PREFIXES:
         if value.lstrip().startswith(prefix):
             return PREMIUM_EMOJI[PREFIX_TO_ICON[prefix]]
-    if any(x in lowered for x in ("تأكيد", "موافق", "اعتماد", "إرسال")):
+    if any(x in lowered for x in ("تأكيد", "تاكيد", "موافق", "اعتماد", "إرسال", "ارسال", "إنشاء", "انشاء")):
         return PREMIUM_EMOJI["confirm"]
-    if any(x in value for x in ("إلغاء", "رفض", "إغلاق")):
+    if any(x in value for x in ("إلغاء", "الغاء", "رفض", "إغلاق", "اغلاق", "حذف")):
         return PREMIUM_EMOJI["cancel"]
     return None
 
@@ -153,17 +163,17 @@ def _button_style(text: object, kwargs: dict) -> str | None:
         return "default"
     if callback in {"gift_redeem"}:
         return "primary"
-    if any(word in value for word in ("شحن", "إيداع", "تأكيد", "موافق", "إنشاء", "إهداء", "العروض", "مسابقات", "تحميل")):
+    if any(word in value for word in ("شحن", "إيداع", "ايداع", "تأكيد", "تاكيد", "موافق", "إنشاء", "انشاء", "إهداء", "العروض", "مسابقات", "تحميل", "إرسال", "ارسال")):
         return "success"
-    if any(word in value for word in ("سحب", "إلغاء", "رفض", "حذف", "إغلاق")):
+    if any(word in value for word in ("سحب", "إلغاء", "الغاء", "رفض", "حذف", "إغلاق", "اغلاق")):
         return "danger"
     if "deposit" in callback or any(word in callback for word in ("accept", "confirm", "create", "gift_send", "offer", "contest_submit")):
         return "success"
     if "withdraw" in callback or any(word in callback for word in ("cancel", "reject", "delete", "close")):
         return "danger"
     if any(word in value for word in (
-        "حساب", "لوحة", "إحالات", "الشروحات", "ألعاب", "المتصدرون", "بطاقات",
-        "الموقع", "دعم", "معلومات", "عودة", "بحث",
+        "حساب", "لوحة", "إحالات", "احالات", "الشروحات", "ألعاب", "المتصدرون", "بطاقات",
+        "الموقع", "دعم", "مساعدة", "معلومات", "عودة", "رجوع", "بحث", "القائمة", "شروط",
     )) or any(word in callback for word in (
         "menu", "account", "referral", "support", "guide", "game", "leaderboard",
         "prediction", "website",

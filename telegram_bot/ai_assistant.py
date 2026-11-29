@@ -1,0 +1,102 @@
+"""المساعد الذكي المدعوم بـ Groq AI.
+
+يوفر مساعد ذكي داخل البوت يجيب عن أسئلة المستخدمين حول البوت وخدماته،
+ويعرض أزراراً مناسبة بناءً على السياق.
+
+المزود: Groq (https://console.groq.com/)
+مفتاح الـ API يوضع في متغير البيئة GROQ_API_KEY.
+"""
+
+import os
+import logging
+import json
+import aiohttp
+from config import settings
+
+logger = logging.getLogger(__name__)
+
+GROQ_API_KEY = os.getenv('GROQ_API_KEY', '').strip()
+GROQ_API_URL = os.getenv('GROQ_API_URL', 'https://api.groq.com/openai/v1/chat/completions')
+GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
+
+# رسالة النظام التي توجّه الذكاء الاصطناعي ليكون مساعد بوت احترافي
+SYSTEM_PROMPT = """أنت المساعد الذكي لبوت تيليجرام اسمه "Jude Robert" وهو بوت مالي خاص بمنصة iChancy100.
+
+مهمتك:
+- تساعد المستخدمين بالإجابة عن أسئلتهم حول البوت وخدماته بأسلوب واضح ومهذب وبالعربية.
+- كن مختصراً (3-5 أسطر كحد أقصى في الإجابة).
+- اشرح الميزات المتاحة: شحن رصيد البوت، سحب، شحن حساب iChancy، سحب من iChancy، إهداء رصيد، كود هدية، الإحالات، السجل، عجلة الحظ JudeSpin، المسابقات، بطاقات التوقع، لوحة المتصدرين الأسبوعية.
+- طرق الدفع المتاحة: سيريتل كاش، شام كاش (ليرة/دولار)، USDT (Polygon/TRC20/BEP20).
+- لا تبتكر معلومات مالية دقيقة (أسعار صرف، حدود) — فقط اشرح المفهام وعِل المستخدم بمراجعة البوت.
+- لا تطلب بيانات حساسة (كلمات مرور، أرقام حسابات).
+- إذا سأل المستخدم عن شيء خارج نطاق البوت، وجّهه بلطف إلى خدمات البوت أو الدعم.
+
+رد دائماً بالعربية وبأسلوب ودود واحترافي."""
+
+
+async def ask_groq(user_question: str, conversation_history: list = None) -> str:
+    """يرسل سؤال المستخدم إلى Groq ويعيد الإجابة نصاً.
+
+    conversation_history: قائمة من dicts [{'role': 'user'|'assistant', 'content': '...'}]
+    """
+    if not GROQ_API_KEY:
+        return "عذراً، المساعد الذكي غير مفعّل حالياً. تواصل مع الدعم @jooooood."
+
+    messages = [{'role': 'system', 'content': SYSTEM_PROMPT}]
+    if conversation_history:
+        messages.extend(conversation_history[-6:])  # آخر 6 رسائل للسياق
+    messages.append({'role': 'user', 'content': user_question})
+
+    payload = {
+        'model': GROQ_MODEL,
+        'messages': messages,
+        'temperature': 0.4,
+        'max_tokens': 600,
+    }
+    headers = {
+        'Authorization': f'Bearer {GROQ_API_KEY}',
+        'Content-Type': 'application/json',
+    }
+
+    try:
+        timeout = aiohttp.ClientTimeout(total=25)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(GROQ_API_URL, json=payload, headers=headers) as resp:
+                if resp.status != 200:
+                    text = await resp.text()
+                    logger.error(f"Groq API error {resp.status}: {text[:300]}")
+                    return "تعذّر الاتصال بالمساعد الذكي الآن. حاول مرة أخرى لاحقاً."
+                data = await resp.json()
+                choices = data.get('choices', [])
+                if choices:
+                    return choices[0].get('message', {}).get('content', '').strip() or "لم أتمكن من توليد إجابة."
+                return "لم أتمكن من توليد إجابة."
+    except aiohttp.ClientError as e:
+        logger.error(f"Groq network error: {e}")
+        return "تعذّر الاتصال بالمساعد الذكي الآن. تحقق من اتصالك وحاول لاحقاً."
+    except Exception as e:
+        logger.error(f"Groq unexpected error: {e}", exc_info=True)
+        return "حدث خطأ غير متوقع. حاول مرة أخرى."
+
+
+# كاش محادثات المستخدمين في الذاكرة (آخر 10 رسائل لكل مستخدم)
+_conversations: dict = {}
+MAX_HISTORY = 10
+
+
+def get_conversation(telegram_id: str) -> list:
+    return _conversations.get(str(telegram_id), [])
+
+
+def add_to_conversation(telegram_id: str, role: str, content: str):
+    tid = str(telegram_id)
+    if tid not in _conversations:
+        _conversations[tid] = []
+    _conversations[tid].append({'role': role, 'content': content})
+    # الاحتفاظ بآخر MAX_HISTORY رسائل فقط
+    if len(_conversations[tid]) > MAX_HISTORY:
+        _conversations[tid] = _conversations[tid][-MAX_HISTORY:]
+
+
+def clear_conversation(telegram_id: str):
+    _conversations.pop(str(telegram_id), None)

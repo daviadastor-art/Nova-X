@@ -7,6 +7,12 @@ from typing import Callable, Dict, Any, Awaitable
 import database.repository as repo
 from config import settings
 from telegram_bot.keyboards.premium import premium_button, PREMIUM_EMOJI
+from telegram_bot.middlewares.captcha import (
+    is_captcha_solved,
+    captcha_needs_refresh,
+    start_captcha,
+    is_captcha_locked,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +125,21 @@ def get_terms_text() -> str:
     )
 
 
+def get_captcha_prompt_text(telegram_id: str) -> str:
+    """نص رسالة الكابتشا المعروض للمستخدم الجديد."""
+    from telegram_bot.middlewares.captcha import get_masked_display
+    masked = get_masked_display(telegram_id)
+    code_display = masked if masked else '▰▰▰▰'
+    return (
+        "🔐 <b>تحقق أمني</b>\n\n"
+        f"الكود: {code_display}\n\n"
+        "👁️ <b>اضغط على زر «إظهار الكود» لرؤيته</b>\n"
+        f"ثم اكتب الكود هنا (3 أرقام + حرف إنكليزي).\n"
+        "✅ يقبل الحرف الصغير والأرقام العربية أيضاً.\n"
+        "⏳ لديك 3 محاولات بالدقيقة، والكود صالح لمدة 5 دقائق."
+    )
+
+
 class TermsCheckMiddleware(BaseMiddleware):
     async def __call__(
         self,
@@ -219,12 +240,111 @@ class TermsCheckMiddleware(BaseMiddleware):
                 'delete_confirm',
                 'delete_cancel',
                 'back_to_main_menu',
-                'force_sub_check'
+                'force_sub_check',
+                'captcha_reveal',
+                'captcha_refresh',
             ]:
                 is_bypass = True
 
         if not is_bypass and db_user and not db_user.get('terms_accepted'):
             from telegram_bot.keyboards.inline import get_terms_keyboard
+
+            # ─── كابتشا للمستخدم الجديد قبل الشروط ───
+            # المستخدم الذي لم يحل الكابتشا بعد يجب أن يراه قبل الشروط.
+            if not is_captcha_solved(telegram_id):
+                from telegram_bot.keyboards.inline import get_captcha_keyboard, get_captcha_revealed_keyboard
+                from telegram_bot.middlewares.captcha import verify_captcha, regenerate_captcha
+
+                # إذا كانت رسالة نصية (وليست أمراً)، تعامل معها كإدخال كود كابتشا
+                if isinstance(event, Message) and event.text and not event.text.startswith('/'):
+                    text_input = event.text.strip()
+                    # تجاهل الرسائل الطويلة جداً
+                    if len(text_input) > 20:
+                        await event.answer(
+                            "🔐 يرجى كتابة كود التحقق المكون من 3 أرقام وحرف إنكليزي.",
+                            reply_markup=get_captcha_keyboard(),
+                            parse_mode="HTML"
+                        )
+                        return
+
+                    # توليد كود جديد إذا انتهت صلاحية الكود الحالي
+                    if captcha_needs_refresh(telegram_id):
+                        start_captcha(telegram_id)
+
+                    result = verify_captcha(telegram_id, text_input)
+
+                    if result.get('ok'):
+                        # نجح → اعرض الشروط
+                        await event.answer(
+                            "✅ <b>تم التحقق بنجاح!</b>\n\nالآن يرجى الموافقة على الشروط للمتابعة.",
+                            reply_markup=get_terms_keyboard(),
+                            parse_mode="HTML"
+                        )
+                        return
+
+                    reason = result.get('reason')
+                    if reason == 'locked':
+                        wait = result.get('wait', 60)
+                        await event.answer(
+                            f"⏳ <b>تجاوزت عدد المحاولات المسموحة (3 محاولات).</b>\n\n"
+                            f"يرجى الانتظار <code>{wait}</code> ثانية ثم اضغط 🔄 كود جديد.",
+                            reply_markup=get_captcha_revealed_keyboard(),
+                            parse_mode="HTML"
+                        )
+                        return
+                    if reason == 'expired':
+                        regenerate_captcha(telegram_id)
+                        await event.answer(
+                            "⏳ <b>انتهت صلاحية الكود.</b>\n\nتم توليد كود جديد، اضغط على زر الإظهار لرؤيته.",
+                            reply_markup=get_captcha_keyboard(),
+                            parse_mode="HTML"
+                        )
+                        return
+                    if reason == 'wrong':
+                        left = result.get('attempts_left', 0)
+                        if left > 0:
+                            await event.answer(
+                                f"❌ <b>كود غير صحيح.</b>\n\nبقي لديك <code>{left}</code> محاولة في هذه الدقيقة.",
+                                reply_markup=get_captcha_keyboard(),
+                                parse_mode="HTML"
+                            )
+                        else:
+                            wait = result.get('wait', 60)
+                            await event.answer(
+                                f"⏳ <b>تجاوزت عدد المحاولات المسموحة.</b>\n\n"
+                                f"يرجى الانتظار <code>{wait}</code> ثانية ثم اضغط 🔄 كود جديد.",
+                                reply_markup=get_captcha_revealed_keyboard(),
+                                parse_mode="HTML"
+                            )
+                        return
+                    return
+
+                # ليست رسالة نصية أو أمر → اعرض كابتشا جديد/موجود
+                # توليد كود جديد إذا لزم
+                if captcha_needs_refresh(telegram_id):
+                    start_captcha(telegram_id)
+                # فحص القفل
+                locked, wait = is_captcha_locked(telegram_id)
+                if locked:
+                    lock_text = (
+                        f"⏳ <b>تجاوزت عدد المحاولات المسموحة.</b>\n\n"
+                        f"يرجى الانتظار <code>{wait}</code> ثانية ثم اضغط 🔄 كود جديد للحصول على كود جديد."
+                    )
+                    if isinstance(event, Message):
+                        await event.answer(lock_text, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
+                    elif isinstance(event, CallbackQuery):
+                        await event.message.answer(lock_text, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
+                        await event.answer("انتظر انتهاء القفل.", show_alert=True)
+                    return
+
+                captcha_text = get_captcha_prompt_text(telegram_id)
+                if isinstance(event, Message):
+                    await event.answer(captcha_text, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
+                elif isinstance(event, CallbackQuery):
+                    await event.message.answer(captcha_text, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
+                    await event.answer("يرجى حل الكابتشا أولاً!", show_alert=True)
+                return
+
             terms_text = get_terms_text()
 
             if isinstance(event, Message):

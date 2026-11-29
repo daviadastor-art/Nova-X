@@ -13,6 +13,31 @@ def get_terms_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
+def get_captcha_keyboard():
+    from telegram_bot.keyboards.premium import PREMIUM_EMOJI
+    keyboard = [
+        [premium_button(text="👁️ اضغط لإظهار الكود", callback_data="captcha_reveal")],
+        [premium_button(text="🔄 كود جديد", callback_data="captcha_refresh")],
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def get_captcha_revealed_keyboard():
+    keyboard = [
+        [premium_button(text="🔄 كود جديد", callback_data="captcha_refresh")],
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
+def get_ai_assistant_keyboard():
+    keyboard = [
+        [premium_button(text="💬 اسأل المساعد الذكي", callback_data="ai_assistant_open")],
+        [premium_button(text="🧹 مسح المحادثة", callback_data="ai_assistant_clear")],
+        [premium_button(text="🏡 العودة للقائمة الرئيسية", callback_data="back_to_main_menu")],
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+
+
 def get_user_app_url():
     """🌟 Mini App للمستخدم عبر مسار جديد لكسر كاش Telegram WebView نهائياً."""
     base = getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')
@@ -77,7 +102,8 @@ def get_main_menu_keyboard(is_admin=False):
             premium_button(text="🧭 فتح الموقع", web_app=WebAppInfo(url=repo.get_button_link('website_url'))),
             premium_button(text="📲 تحميل التطبيق", url=repo.get_button_link('app_download_url'))
         ],
-        [premium_button(text="📚 Facebook البوت", url=repo.get_button_link('betting_url'))]
+        [premium_button(text="📚 Facebook البوت", url=repo.get_button_link('betting_url'))],
+        [premium_button(text="🤖 المساعد الذكي", callback_data="ai_assistant_open")]
     ])
 
     return InlineKeyboardMarkup(inline_keyboard=keyboard)

@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+from telegram_bot import ai_assistant
 from telegram_bot.handlers.start import get_ai_action_keyboard
 from telegram_bot.middlewares.captcha import start_captcha
 from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
@@ -35,6 +36,19 @@ class AIAssistantExperienceTests(unittest.TestCase):
         with self.assertLogs("telegram_bot.middlewares.captcha", level="INFO") as captured:
             captcha = start_captcha("test-captcha-log")
         self.assertNotIn(captcha["code"], "\n".join(captured.output))
+
+
+class AIAssistantAvailabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_api_key_returns_unavailable_message(self):
+        with patch.object(ai_assistant, "GROQ_API_KEY", ""):
+            answer = await ai_assistant.ask_groq("مرحبا")
+        self.assertEqual(answer, ai_assistant.AI_UNAVAILABLE_MESSAGE)
+
+    async def test_network_failure_returns_unavailable_message(self):
+        with patch.object(ai_assistant, "GROQ_API_KEY", "test-key"), \
+                patch.object(ai_assistant.aiohttp, "ClientSession", side_effect=ai_assistant.aiohttp.ClientError("offline")):
+            answer = await ai_assistant.ask_groq("مرحبا")
+        self.assertEqual(answer, ai_assistant.AI_UNAVAILABLE_MESSAGE)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 GROQ_API_KEY = os.getenv('GROQ_API_KEY', '').strip()
 GROQ_API_URL = os.getenv('GROQ_API_URL', 'https://api.groq.com/openai/v1/chat/completions')
 GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
+AI_UNAVAILABLE_MESSAGE = "المساعد الذكي غير متاح حالياً، جرّب مرة ثانية بعد شوي. 🤖"
 
 # رسالة النظام التي توجّه الذكاء الاصطناعي ليكون مساعد بوت احترافي
 SYSTEM_PROMPT = """أنت المساعد الذكي لبوت تيليجرام اسمه "Jude Robert" وهو بوت مالي خاص بمنصة iChancy100.
@@ -40,7 +41,8 @@ async def ask_groq(user_question: str, conversation_history: list = None) -> str
     conversation_history: قائمة من dicts [{'role': 'user'|'assistant', 'content': '...'}]
     """
     if not GROQ_API_KEY:
-        return "عذراً، المساعد الذكي غير مفعّل حالياً. تواصل مع الدعم @jooooood."
+        logger.warning("AI assistant request skipped: GROQ_API_KEY is not configured")
+        return AI_UNAVAILABLE_MESSAGE
 
     messages = [{'role': 'system', 'content': SYSTEM_PROMPT}]
     if conversation_history:
@@ -59,24 +61,24 @@ async def ask_groq(user_question: str, conversation_history: list = None) -> str
     }
 
     try:
-        timeout = aiohttp.ClientTimeout(total=25)
+        timeout = aiohttp.ClientTimeout(total=8)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(GROQ_API_URL, json=payload, headers=headers) as resp:
                 if resp.status != 200:
                     text = await resp.text()
                     logger.error(f"Groq API error {resp.status}: {text[:300]}")
-                    return "تعذّر الاتصال بالمساعد الذكي الآن. حاول مرة أخرى لاحقاً."
+                    return AI_UNAVAILABLE_MESSAGE
                 data = await resp.json()
                 choices = data.get('choices', [])
                 if choices:
-                    return choices[0].get('message', {}).get('content', '').strip() or "لم أتمكن من توليد إجابة."
-                return "لم أتمكن من توليد إجابة."
+                    return choices[0].get('message', {}).get('content', '').strip() or AI_UNAVAILABLE_MESSAGE
+                return AI_UNAVAILABLE_MESSAGE
     except aiohttp.ClientError as e:
         logger.error(f"Groq network error: {e}")
-        return "تعذّر الاتصال بالمساعد الذكي الآن. تحقق من اتصالك وحاول لاحقاً."
+        return AI_UNAVAILABLE_MESSAGE
     except Exception as e:
         logger.error(f"Groq unexpected error: {e}", exc_info=True)
-        return "حدث خطأ غير متوقع. حاول مرة أخرى."
+        return AI_UNAVAILABLE_MESSAGE
 
 
 # كاش محادثات المستخدمين في الذاكرة (آخر 10 رسائل لكل مستخدم)

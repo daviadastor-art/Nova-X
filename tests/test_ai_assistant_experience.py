@@ -1,8 +1,9 @@
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from telegram_bot import ai_assistant
-from telegram_bot.handlers.start import get_ai_action_keyboard
+from telegram_bot.handlers.start import ai_assistant_answer_handler, get_ai_action_keyboard
 from telegram_bot.middlewares.captcha import start_captcha
 from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
 
@@ -39,6 +40,21 @@ class AIAssistantExperienceTests(unittest.TestCase):
 
 
 class AIAssistantAvailabilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_message_handler_replies_immediately_when_key_is_missing(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=123),
+            text="بدي اشحن",
+            answer=AsyncMock(),
+            answer_chat_action=AsyncMock(),
+        )
+        state = SimpleNamespace(clear=AsyncMock())
+        with patch.object(ai_assistant, "GROQ_API_KEY", ""):
+            await ai_assistant_answer_handler(message, state)
+        state.clear.assert_awaited_once()
+        message.answer.assert_awaited_once()
+        self.assertIn("غير متاح حالياً", message.answer.await_args.args[0])
+        message.answer_chat_action.assert_not_awaited()
+
     async def test_missing_api_key_returns_unavailable_message(self):
         with patch.object(ai_assistant, "GROQ_API_KEY", ""):
             answer = await ai_assistant.ask_groq("مرحبا")

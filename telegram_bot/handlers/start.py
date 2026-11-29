@@ -504,18 +504,40 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
         await state.clear()
         return
 
-    from telegram_bot.ai_assistant import ask_groq, get_conversation
+    from telegram_bot.ai_assistant import (
+        AI_UNAVAILABLE_MESSAGE,
+        GROQ_API_KEY,
+        ask_groq,
+        get_conversation,
+    )
+    if not GROQ_API_KEY:
+        await state.clear()
+        await message.answer(
+            f"🤖 <b>المساعد الذكي</b>\n\n{html.escape(AI_UNAVAILABLE_MESSAGE)}",
+            parse_mode="HTML",
+        )
+        return
 
-    # إظهار مؤشر "كتابة..."
-    await message.answer_chat_action(action="typing")
+    # A failed typing indicator must never prevent the actual answer.
+    try:
+        await message.answer_chat_action(action="typing")
+    except Exception:
+        logger.debug("Could not send AI typing indicator", exc_info=True)
 
-    # إرسال السؤال إلى Groq
-    history = get_conversation(telegram_id)
-    answer = await ask_groq(question, conversation_history=history)
+    # Send the question to Groq; fail closed with a user-facing message.
+    try:
+        history = get_conversation(telegram_id)
+        answer = await ask_groq(question, conversation_history=history)
+    except Exception:
+        logger.exception("AI assistant request failed")
+        answer = AI_UNAVAILABLE_MESSAGE
 
     # Answer exactly one question per opening; show only an intent-matched action.
     await state.clear()
-    action_keyboard = get_ai_action_keyboard(question)
+    action_keyboard = (
+        get_ai_action_keyboard(question)
+        if answer != AI_UNAVAILABLE_MESSAGE else None
+    )
     try:
         await message.answer(
             f"🤖 <b>المساعد الذكي</b>\n\n{html.escape(answer)}",

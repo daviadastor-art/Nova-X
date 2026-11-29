@@ -4,7 +4,7 @@ import html
 import logging
 import re
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command, CommandObject
@@ -278,6 +278,15 @@ async def force_subscription_check_callback(callback: CallbackQuery):
 async def cmd_start(message: Message, state: FSMContext, command: CommandObject, terms_user=None):
     """معالج أمر البدء — يعرض القائمة الرئيسية دائماً."""
     await state.clear()
+    try:
+        await message.bot.set_message_reaction(
+            chat_id=message.chat.id,
+            message_id=message.message_id,
+            reaction=[ReactionTypeEmoji(emoji="❤️")],
+        )
+    except Exception as exc:
+        # Failure to apply an optional reaction must never interrupt /start.
+        logger.debug("Could not react to /start message: %s", exc)
     user_id = message.from_user.id
     telegram_id = str(user_id)
 

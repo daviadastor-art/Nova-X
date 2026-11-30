@@ -7,7 +7,6 @@
 مفتاح الـ API يوضع في متغير البيئة GROQ_API_KEY.
 """
 
-import os
 import logging
 import json
 import aiohttp
@@ -15,9 +14,9 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
-GROQ_API_KEY = os.getenv('GROQ_API_KEY', '').strip()
-GROQ_API_URL = os.getenv('GROQ_API_URL', 'https://api.groq.com/openai/v1/chat/completions')
-GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
+GROQ_API_KEY = settings.GROQ_API_KEY
+GROQ_API_URL = settings.GROQ_API_URL
+GROQ_MODEL = settings.GROQ_MODEL
 AI_UNAVAILABLE_MESSAGE = "🤖 المساعد الذكي غير متاح حالياً\n\nما قدرنا نجيب على سؤالك هلّق.\n\n• جرّب مرة تانية بعد شوي."
 
 # رسالة النظام التي توجّه الذكاء الاصطناعي ليكون مساعد بوت احترافي
@@ -56,7 +55,7 @@ async def ask_groq(user_question: str, conversation_history: list = None) -> str
         'model': GROQ_MODEL,
         'messages': messages,
         'temperature': 0.4,
-        'max_tokens': 600,
+        'max_completion_tokens': 600,
     }
     headers = {
         'Authorization': f'Bearer {GROQ_API_KEY}',

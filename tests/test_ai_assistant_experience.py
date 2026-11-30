@@ -60,6 +60,44 @@ class AIAssistantAvailabilityTests(unittest.IsolatedAsyncioTestCase):
             answer = await ai_assistant.ask_groq("مرحبا")
         self.assertEqual(answer, ai_assistant.AI_UNAVAILABLE_MESSAGE)
 
+    async def test_groq_request_uses_current_model_and_completion_limit(self):
+        class FakeResponse:
+            status = 200
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            async def json(self):
+                return {"choices": [{"message": {"content": "أهلاً"}}]}
+
+        class FakeSession:
+            def __init__(self, **kwargs):
+                self.request = None
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return None
+
+            def post(self, url, *, json, headers):
+                self.request = {"url": url, "json": json, "headers": headers}
+                return FakeResponse()
+
+        session = FakeSession()
+        with patch.object(ai_assistant, "GROQ_API_KEY", "test-key"), \
+                patch.object(ai_assistant, "GROQ_MODEL", "openai/gpt-oss-120b"), \
+                patch.object(ai_assistant.aiohttp, "ClientSession", return_value=session):
+            answer = await ai_assistant.ask_groq("مرحبا")
+
+        self.assertEqual(answer, "أهلاً")
+        self.assertEqual(session.request["json"]["model"], "openai/gpt-oss-120b")
+        self.assertEqual(session.request["json"]["max_completion_tokens"], 600)
+        self.assertNotIn("max_tokens", session.request["json"])
+
     async def test_network_failure_returns_unavailable_message(self):
         with patch.object(ai_assistant, "GROQ_API_KEY", "test-key"), \
                 patch.object(ai_assistant.aiohttp, "ClientSession", side_effect=ai_assistant.aiohttp.ClientError("offline")):

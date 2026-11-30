@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from telegram_bot import ai_assistant
-from telegram_bot.handlers.start import ai_assistant_answer_handler, get_ai_action_keyboard
+from telegram_bot.handlers.start import ai_assistant_answer_handler, get_ai_action_intent, get_ai_action_keyboard
 from telegram_bot.middlewares.captcha import start_captcha
 from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
 
@@ -34,6 +34,59 @@ class AIAssistantExperienceTests(unittest.TestCase):
         self.assertEqual(keyboard.inline_keyboard[0][0].url, "https://t.me/jooooood")
         self.assertEqual(keyboard.inline_keyboard[1][0].text, "عرض القائمة الرئيسية")
         self.assertEqual(keyboard.inline_keyboard[1][0].callback_data, "back_to_main_menu")
+
+    def test_service_synonyms_map_to_their_matching_actions(self):
+        cases = (
+            ("بدي عبّي رصيد البوت", "deposit_bot", "deposit_bot"),
+            ("بدي اشحن حساب جديد", "deposit_bot", "deposit_bot"),
+            ("كيف بسحب مصاري من البوت؟", "withdraw_bot", "withdraw_bot"),
+            ("بدي اشحن حساب ايشانسي", "deposit_game", "deposit_game_acc"),
+            ("بدي اسحب من اللعبة", "withdraw_game", "withdraw_game_acc"),
+            ("كيف بعمل حساب جديد؟", "create_account", "create_ichancy_account"),
+            ("بدي ابعت رصيد لصاحبي", "gift_send", "gift_send"),
+            ("عندي كود هدية", "gift_redeem", "gift_redeem"),
+            ("وين رابط الدعوة؟", "referrals", "referral_menu"),
+            ("فرجيني سجل المعاملات", "history", "history_menu"),
+            ("بدي لفة مجانية بعجلة الحظ", "wheel", "wheel_menu"),
+            ("شو في مسابقات؟", "contests", "contests_menu"),
+            ("في عروض أو بونص؟", "offers", "offers_menu"),
+            ("مين المتصدرين هالأسبوع؟", "leaderboard", "weekly_leaderboard_menu"),
+            ("وين بطاقات التوقع؟", "predictions", "prediction_cards_menu"),
+            ("بدي شوف شروط الاستخدام", "terms", "show_terms_only"),
+            ("بدي افتح حساب ايشانسي", "ichancy_menu", "ichancy_menu"),
+        )
+        for question, intent, callback_data in cases:
+            with self.subTest(question=question):
+                self.assertEqual(get_ai_action_intent(question), intent)
+                keyboard = get_ai_action_keyboard(question)
+                self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, callback_data)
+
+    def test_link_and_guide_requests_are_classified(self):
+        cases = (
+            ("افتح ألعاب iChancy", "games"),
+            ("بدي فوت على الموقع الرسمي", "website"),
+            ("وين رابط تحميل التطبيق؟", "app"),
+            ("صفحة البوت على فيسبوك", "facebook"),
+            ("علمني طريقة استخدام البوت", "guides"),
+        )
+        for question, intent in cases:
+            with self.subTest(question=question):
+                self.assertEqual(get_ai_action_intent(question), intent)
+
+    def test_external_and_guide_intents_build_valid_buttons(self):
+        from telegram_bot.handlers import start as start_handler
+
+        with patch.object(start_handler.repo, "get_button_link", return_value="https://example.com"):
+            website_button = get_ai_action_keyboard("افتح الموقع الرسمي").inline_keyboard[0][0]
+            games_button = get_ai_action_keyboard("افتح ألعاب iChancy").inline_keyboard[0][0]
+            facebook_button = get_ai_action_keyboard("صفحة البوت على فيسبوك").inline_keyboard[0][0]
+            app_button = get_ai_action_keyboard("تحميل التطبيق").inline_keyboard[0][0]
+        self.assertEqual(website_button.url, "https://example.com")
+        self.assertEqual(games_button.url, "https://example.com")
+        self.assertEqual(facebook_button.url, "https://example.com")
+        self.assertEqual(app_button.url, "https://example.com")
+        guides_button = get_ai_action_keyboard("شرح البوت").inline_keyboard[0][0]
+        self.assertIsNotNone(guides_button.web_app)
 
     def test_captcha_prompt_has_clear_security_instructions(self):
         start_captcha("test-captcha-prompt")

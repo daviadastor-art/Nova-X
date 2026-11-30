@@ -4,7 +4,7 @@ import html
 import logging
 import re
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji, WebAppInfo
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command, CommandObject
@@ -32,35 +32,125 @@ class AIAssistantState(StatesGroup):
     waiting_for_question = State()
 
 
+def _normalize_ai_intent_text(text: str) -> str:
+    """Normalize common Arabic spelling variants before matching service intents."""
+    text = (text or "").casefold().translate(str.maketrans({
+        "أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ـ": "",
+    }))
+    text = re.sub(r"[\u064b-\u065f\u0670]", "", text)
+    return re.sub(r"[^\w]+", " ", text).strip()
+
+
+AI_ACTION_KEYWORDS = {
+    "support": ("تواصل مع الدعم", "اتواصل مع الدعم", "احكي مع الدعم", "احكيلي مع الدعم", "اتصل بالدعم", "كلم الدعم", "بدي الدعم", "الدعم الفني", "خدمة العملاء", "خدمة الزبائن", "موظف الدعم", "customer service", "support", "contact support"),
+    "create_account": ("انشاء حساب", "اعمل حساب", "بعمل حساب", "عمل حساب جديد", "فتح حساب", "حساب جديد", "سجل حساب", "تسجيل حساب", "انشاء حساب ايشانسي", "حساب جديد ichancy"),
+    "deposit_game": ("شحن حساب ichancy", "اشحن حساب ichancy", "بدي اشحن حساب ichancy", "شحن رصيد حساب ichancy", "شحن حساب ايشانسي", "اشحن حساب ايشانسي", "بدي اشحن حساب ايشانسي", "شحن رصيد ايشانسي", "شحن ichancy", "اشحن ichancy", "بدي اشحن ايشانسي", "شحن ايشانسي", "اشحن ايشانسي", "شحن اي شانسي", "شحن اي تشانسي", "شحن اللعبة", "اشحن اللعبة", "بدي اشحن اللعبة", "شحن حساب اللعبة", "ايداع اللعبة", "ايداع ichancy", "اشحن حسابي باللعبة", "عبي حساب اللعبه"),
+    "withdraw_game": ("سحب من ichancy", "اسحب من ichancy", "بدي اسحب من ichancy", "سحب ichancy", "سحب ايشانسي", "اسحب ايشانسي", "بدي اسحب ايشانسي", "سحب اللعبة", "اسحب اللعبة", "اسحب من اللعبة", "بدي اسحب من اللعبة", "سحب من اللعبة", "سحب حساب اللعبة", "سحب حسابي باللعبة", "طلعلي رصيدي من اللعبة"),
+    "deposit_bot": ("شحن رصيد البوت", "شحن البوت", "اشحن البوت", "ايداع البوت", "ايداع رصيد البوت", "شحن رصيدي", "اشحن رصيدي", "شحن رصيد", "اشحن رصيد", "بدي اشحن", "بدي شحن", "بدي اعبي رصيد", "عبيلي رصيد", "عبّي رصيد", "تعبئة رصيد", "تعبئة رصيد البوت", "اضافة رصيد", "زيد رصيدي", "زود رصيد", "اودع رصيد", "بدي اودع"),
+    "withdraw_bot": ("سحب رصيد البوت", "سحب من البوت", "اسحب من البوت", "اسحب رصيد البوت", "سحب رصيدي", "اسحب رصيدي", "بدي اسحب", "بدي سحب", "كيف بسحب", "بسحب مصاري", "سحب رصيد", "سحب مصاري", "اسحب مصاري", "سحب مصاري من البوت", "سحب فلوس", "حول الرصيد لحسابي", "تحويل الرصيد لحسابي"),
+    "ichancy_menu": ("حساب ichancy", "حساب ايشانسي", "حساب اي شانسي", "حساب اللعبة", "حسابي باللعبة", "بيانات حساب اللعبة", "ربط حساب اللعبة", "ichancy account"),
+    "gift_send": ("اهداء رصيد", "اهدي رصيد", "ارسل رصيد لصديق", "ابعت رصيد لصديق", "ابعت رصيد لصاحبي", "ابعت رصيد لصديقي", "حول رصيد لصديق", "تحويل رصيد لصديق", "ارسال رصيد", "حول رصيد", "حول لصاحبي", "حول لصديقي", "تحويل رصيد", "هدية رصيد"),
+    "gift_redeem": ("كود هدية", "كود هديه", "استرداد كود", "استخدم كود", "تفعيل كود", "استبدال كود هدية", "عندي كود", "redeem code"),
+    "referrals": ("احالات", "دعوة اصدقاء", "ادعو صديق", "رابط الدعوة", "رابط الاحالة", "كود احالة", "ارباح الاحالات", "referral", "invite friends"),
+    "history": ("سجل العمليات", "سجل المعاملات", "سجل الحساب", "العمليات السابقة", "اخر عملياتي", "تاريخ معاملاتي", "الحركات المالية", "history", "transaction history"),
+    "wheel": ("عجلة الحظ", "عجله الحظ", "لعبة العجلة", "لفه مجانية", "لفة مجانية", "لفاتي", "جرب حظي", "حظي", "فرصتي بالعجلة", "jude spin", "judespin"),
+    "contests": ("مسابقة", "مسابقات", "اريد اشترك بمسابقة", "المسابقات", "contest", "competitions"),
+    "offers": ("عروض", "العروض", "بونص", "بونصات", "مكافاة", "مكافآت", "كاش باك", "خصم", "bonus", "offers"),
+    "leaderboard": ("المتصدرين", "المتصدرون", "ترتيب اللاعبين", "قائمة المتصدرين", "ترتيبي الاسبوعي", "لوحة الصدارة", "leaderboard", "rankings"),
+    "predictions": ("بطاقات التوقع", "بطاقة توقع", "توقع مباراة", "توقعات المباريات", "توقع نتيجة", "التوقعات", "prediction cards", "predictions"),
+    "games": ("العاب ichancy", "العاب ايشانسي", "افتح الالعاب", "الالعاب", "العب ichancy", "games"),
+    "guides": ("شرح البوت", "شروحات البوت", "طريقة استخدام البوت", "كيف استخدم البوت", "دليل الاستخدام", "مساعدة البوت", "guides", "tutorial"),
+    "terms": ("الشروط والاحكام", "شروط الاستخدام", "اقرا الشروط", "سياسة الاستخدام", "terms", "conditions"),
+    "website": ("موقع البوت", "افتح الموقع", "الموقع الرسمي", "website", "site"),
+    "app": ("تحميل التطبيق", "نزل التطبيق", "رابط التطبيق", "تنزيل التطبيق", "app download", "download app"),
+    "facebook": ("فيسبوك", "facebook", "صفحة البوت", "صفحة الفيس"),
+}
+
+
+def get_ai_action_intent(question: str):
+    """Return the single best-matching supported bot action for a user request."""
+    text = f" {_normalize_ai_intent_text(question)} "
+    has_money_action = any(
+        f" {_normalize_ai_intent_text(word)} " in text
+        for word in ("شحن", "اشحن", "سحب", "اسحب", "ايداع", "اودع", "عبي")
+    )
+    for intent, keywords in AI_ACTION_KEYWORDS.items():
+        if intent == "create_account" and has_money_action:
+            continue
+        if intent == "support":
+            # Avoid routing general questions about support to contact buttons.
+            if any(_normalize_ai_intent_text(key) in text for key in keywords):
+                return intent
+            if any(term in text for term in ("دعم", "الدعم", "خدمة العملاء", "خدمة الزبائن")) and any(
+                word in text for word in ("احكي", "تواصل", "اتصل", "كلم", "اريد", "بدي", "محتاج")
+            ):
+                return intent
+            continue
+        if any(f" {_normalize_ai_intent_text(key)} " in text for key in keywords):
+            return intent
+    return None
+
+
 def get_ai_action_keyboard(question: str):
-    """Offer one safe, relevant next step after the assistant's answer."""
+    """Offer one safe, relevant next step matched from supported keywords."""
     from telegram_bot.keyboards.premium import premium_button
 
-    text = question.casefold()
-    support_terms = ("الدعم", "دعم", "support")
-    contact_terms = ("احكي", "اتواصل", "تواصل", "اتصل", "كلم", "احكيلي", "contact")
-    if any(term in text for term in support_terms) and any(term in text for term in contact_terms):
+    intent = get_ai_action_intent(question)
+    if not intent:
+        return None
+    normalized_question = _normalize_ai_intent_text(question)
+    if intent == "wheel" and any(
+        phrase in f" {normalized_question} "
+        for phrase in (" شو هي ", " ما هي ", " شو يعني ", " اشرح لي ")
+    ):
+        return None
+    callbacks = {
+        "create_account": ("create_ichancy_account", "إنشاء حساب iChancy"),
+        "deposit_game": ("deposit_game_acc", "شحن حساب iChancy"),
+        "withdraw_game": ("withdraw_game_acc", "سحب من iChancy"),
+        "deposit_bot": ("deposit_bot", "شحن رصيد البوت"),
+        "withdraw_bot": ("withdraw_bot", "سحب رصيد البوت"),
+        "ichancy_menu": ("ichancy_menu", "حساب iChancy"),
+        "gift_send": ("gift_send", "إهداء رصيد"),
+        "gift_redeem": ("gift_redeem", "استخدام كود هدية"),
+        "referrals": ("referral_menu", "الإحالات ودعوة الأصدقاء"),
+        "history": ("history_menu", "سجل العمليات"),
+        "wheel": ("wheel_menu", "عجلة الحظ JudeSpin"),
+        "contests": ("contests_menu", "مسابقات Jude Robert"),
+        "offers": ("offers_menu", "العروض والبونصات"),
+        "leaderboard": ("weekly_leaderboard_menu", "المتصدرون الأسبوعيون"),
+        "predictions": ("prediction_cards_menu", "بطاقات التوقع"),
+        "terms": ("show_terms_only", "الشروط والأحكام"),
+    }
+    if intent == "support":
         return InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="📲 تواصل مع الدعم", url=settings.SUPPORT_LINK)],
             [premium_button(text="🏠 عرض القائمة الرئيسية", callback_data="back_to_main_menu")],
         ])
-    actions = (
-        (("شحن البوت", "شحن رصيد البوت", "رصيد البوت", "إيداع البوت", "اشحن البوت"),
-         "deposit_bot", "⚡ شحن رصيد البوت"),
-        (("شحن ichancy", "شحن حساب ichancy", "اشحن حساب ichancy", "شحن i chancy", "اشحن اللعبة", "شحن اللعبة", "إيداع اللعبة"),
-         "deposit_game_acc", "🎮 شحن حساب iChancy"),
-        (("سحب من البوت", "اسحب من البوت", "سحب رصيد البوت"),
-         "withdraw_bot", "📤 سحب رصيد البوت"),
-        (("سحب من ichancy", "سحب اللعبة", "اسحب من اللعبة"),
-         "withdraw_game_acc", "📤 سحب من iChancy"),
-        (("إنشاء حساب", "حساب جديد", "سجل حساب", "تسجيل حساب"),
-         "create_ichancy_account", "🌟 إنشاء حساب iChancy"),
-    )
-    for phrases, callback_data, label in actions:
-        if any(phrase in text for phrase in phrases):
-            return InlineKeyboardMarkup(inline_keyboard=[[
-                premium_button(text=label, callback_data=callback_data)
-            ]])
+    if intent in callbacks:
+        callback_data, label = callbacks[intent]
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            premium_button(text=label, callback_data=callback_data)
+        ]])
+
+    from telegram_bot.keyboards.inline import get_guides_url
+    if intent == "guides":
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            premium_button(text="شروحات البوت", web_app=WebAppInfo(url=get_guides_url()))
+        ]])
+    external_actions = {
+        "games": ("ألعاب iChancy", repo.get_button_link("games_url")),
+        "website": ("فتح الموقع الرسمي", repo.get_button_link("website_url")),
+        "app": ("تحميل التطبيق", repo.get_button_link("app_download_url")),
+        "facebook": ("صفحة البوت على Facebook", repo.get_button_link("betting_url")),
+    }
+    if intent in external_actions:
+        label, url = external_actions[intent]
+        if not url:
+            return None
+        return InlineKeyboardMarkup(inline_keyboard=[[
+            premium_button(text=label, url=url)
+        ]])
     return None
 
 # 🛠️ إصلاح: قائمة الأدمن مع التسامح مع عدم وجود ADMIN_IDS في الإعدادات
@@ -541,7 +631,7 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
     )
     # Support routing is a deterministic bot action, not an AI-generated instruction.
     support_keyboard = get_ai_action_keyboard(question)
-    if support_keyboard and support_keyboard.inline_keyboard[0][0].url:
+    if get_ai_action_intent(question) == "support":
         await state.clear()
         await message.answer(
             "🔔 <b>فريق الدعم جاهز لمساعدتك!</b>",

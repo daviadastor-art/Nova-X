@@ -37,6 +37,13 @@ def get_ai_action_keyboard(question: str):
     from telegram_bot.keyboards.premium import premium_button
 
     text = question.casefold()
+    support_terms = ("الدعم", "دعم", "support")
+    contact_terms = ("احكي", "اتواصل", "تواصل", "اتصل", "كلم", "احكيلي", "contact")
+    if any(term in text for term in support_terms) and any(term in text for term in contact_terms):
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="📲 تواصل مع الدعم", url=settings.SUPPORT_LINK)],
+            [premium_button(text="🏠 عرض القائمة الرئيسية", callback_data="back_to_main_menu")],
+        ])
     actions = (
         (("شحن البوت", "شحن رصيد البوت", "رصيد البوت", "إيداع البوت", "اشحن البوت"),
          "deposit_bot", "⚡ شحن رصيد البوت"),
@@ -532,6 +539,16 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
         ask_groq,
         get_conversation,
     )
+    # Support routing is a deterministic bot action, not an AI-generated instruction.
+    support_keyboard = get_ai_action_keyboard(question)
+    if support_keyboard and support_keyboard.inline_keyboard[0][0].url:
+        await state.clear()
+        await message.answer(
+            "🔔 <b>فريق الدعم جاهز لمساعدتك!</b>",
+            reply_markup=support_keyboard,
+            parse_mode="HTML",
+        )
+        return
     if not GROQ_API_KEY:
         await state.clear()
         await message.answer(

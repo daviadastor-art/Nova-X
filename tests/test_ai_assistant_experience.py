@@ -26,6 +26,15 @@ class AIAssistantExperienceTests(unittest.TestCase):
     def test_general_question_gets_no_action_button(self):
         self.assertIsNone(get_ai_action_keyboard("شو هي عجلة الحظ؟"))
 
+    def test_support_contact_question_gets_support_and_home_buttons(self):
+        keyboard = get_ai_action_keyboard("بدي احكي مع الدعم")
+        self.assertIsNotNone(keyboard)
+        self.assertEqual(len(keyboard.inline_keyboard), 2)
+        self.assertEqual(keyboard.inline_keyboard[0][0].text, "تواصل مع الدعم")
+        self.assertEqual(keyboard.inline_keyboard[0][0].url, "https://t.me/jooooood")
+        self.assertEqual(keyboard.inline_keyboard[1][0].text, "عرض القائمة الرئيسية")
+        self.assertEqual(keyboard.inline_keyboard[1][0].callback_data, "back_to_main_menu")
+
     def test_captcha_prompt_has_clear_security_instructions(self):
         start_captcha("test-captcha-prompt")
         prompt = get_captcha_prompt_text("test-captcha-prompt")
@@ -53,6 +62,24 @@ class AIAssistantAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         state.clear.assert_awaited_once()
         message.answer.assert_awaited_once()
         self.assertIn("غير متاح حالياً", message.answer.await_args.args[0])
+        message.answer_chat_action.assert_not_awaited()
+
+    async def test_support_request_routes_directly_even_when_ai_key_is_missing(self):
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=123),
+            text="بدي احكي مع الدعم",
+            answer=AsyncMock(),
+            answer_chat_action=AsyncMock(),
+        )
+        state = SimpleNamespace(clear=AsyncMock())
+        with patch.object(ai_assistant, "GROQ_API_KEY", ""), \
+                patch.object(ai_assistant, "ask_groq", new_callable=AsyncMock) as ask_groq:
+            await ai_assistant_answer_handler(message, state)
+        state.clear.assert_awaited_once()
+        message.answer.assert_awaited_once()
+        self.assertIn("فريق الدعم جاهز لمساعدتك", message.answer.await_args.args[0])
+        self.assertEqual(len(message.answer.await_args.kwargs["reply_markup"].inline_keyboard), 2)
+        ask_groq.assert_not_awaited()
         message.answer_chat_action.assert_not_awaited()
 
     async def test_missing_api_key_returns_unavailable_message(self):

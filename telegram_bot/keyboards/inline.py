@@ -1,4 +1,4 @@
-from telegram_bot.keyboards.premium import premium_button
+from telegram_bot.keyboards.premium import premium_button, PREMIUM_EMOJI
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from config import settings
 import database.repository as repo
@@ -6,7 +6,7 @@ import database.repository as repo
 
 def get_terms_keyboard():
     keyboard = [
-        [premium_button(text="✅ موافق على الشروط", callback_data="accept_terms")],
+        [premium_button(text="✅ موافق على الشروط", callback_data="accept_terms", icon_custom_emoji_id=PREMIUM_EMOJI["success"], style="success")],
         [premium_button(text="📄 قراءة الشروط", callback_data="show_terms_only")],
         [premium_button(text="❌ إلغاء", callback_data="reject_terms")]
     ]
@@ -15,17 +15,19 @@ def get_terms_keyboard():
 
 def get_captcha_keyboard():
     keyboard = [
-        [premium_button(text="👁️ عرض رمز التحقق", callback_data="captcha_reveal")],
-        [premium_button(text="🔄 إنشاء رمز تحقق جديد", callback_data="captcha_refresh")],
+        [premium_button(
+            text="🔄 صورة جديدة",
+            callback_data="captcha_refresh",
+            icon_custom_emoji_id=PREMIUM_EMOJI["loading"],
+            style="primary",
+        )],
     ]
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 def get_captcha_revealed_keyboard():
-    keyboard = [
-        [premium_button(text="🔄 إنشاء رمز تحقق جديد", callback_data="captcha_refresh")],
-    ]
-    return InlineKeyboardMarkup(inline_keyboard=keyboard)
+    # بقي الاسم للتوافق: لم يعد هناك إظهار/إخفاء للرمز.
+    return get_captcha_keyboard()
 
 
 def get_user_app_url():

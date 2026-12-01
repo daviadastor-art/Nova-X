@@ -45,7 +45,7 @@ from config import settings
 from database.connection import DatabaseManager
 from telegram_bot.middlewares.terms_check import TermsCheckMiddleware, invalidate_user_status_cache
 from telegram_bot.middlewares.performance import SlowUpdateMiddleware
-from telegram_bot.handlers import start, menu, admin
+from telegram_bot.handlers import start, menu, admin, onboarding
 from telegram_bot import leaderboard as lb_engine
 from telegram_bot.backup import run_backup_and_send
 from ichancy_api.client import ichancy_api_client
@@ -791,6 +791,7 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot):
         dispatcher.message.outer_middleware(TermsCheckMiddleware())
         dispatcher.callback_query.outer_middleware(TermsCheckMiddleware())
         dispatcher.include_router(start.router)
+        dispatcher.include_router(onboarding.router)
         dispatcher.include_router(menu.router)
         dispatcher.include_router(admin.router)
         routers_registered = True

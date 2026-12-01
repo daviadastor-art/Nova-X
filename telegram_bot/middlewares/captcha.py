@@ -1,45 +1,33 @@
-"""نظام كابتشا بسيط واحترافي للمستخدمين الجدد.
+"""نظام كابتشا بالصور للمستخدمين الجدد.
 
-المتطلبات:
-- يظهر كود مخفي (3 أرقام + حرف إنكليزي كبير) قبل صفحة الشروط.
-- المستخدم يلمس الكود فيظهر، ثم يكتبه للبوت.
-- يقبل الحرف الصغير والأرقام العربية أيضاً.
-- 3 محاولات بالدقيقة فقط؛ عند تجاوزها يُقفل حتى نهاية الدقيقة ثم يُولّد كود جديد.
-- زر "🔄 كود جديد" يولّد كوداً جديداً.
-- الكود يبطل بعد 5 دقائق.
+- كل مستخدم جديد يحصل على تحدٍّ عشوائي: إمّا كود يكتبه، أو معادلة حسابية يحلّها.
+- التحدي يظهر كصورة أنيقة (انظر telegram_bot/captcha_image.py).
+- يقبل الأحرف الصغيرة والأرقام العربية/الفارسية.
+- 3 محاولات بالدقيقة فقط؛ عند تجاوزها يُقفل حتى نهاية الدقيقة.
+- زر "صورة جديدة" يولّد تحدياً جديداً، والتحدي يبطل بعد 5 دقائق.
 - الحالة محفوظة في ذاكرة البوت (لا قاعدة بيانات).
 - الأدمن والمستخدمون القدامى (الذين وافقوا على الشروط) معفون.
-- الإحالة تُحسب ولا تضيع بسبب الكابتشا.
 """
 
-import random
-import string
-import time
 import logging
-import html
-from collections import defaultdict
+import random
+import time
+
+from telegram_bot import captcha_image
 
 logger = logging.getLogger(__name__)
 
 # ─── الثوابت ─────────────────────────────────────────────
-CAPTCHA_CODE_TTL = 300          # الكود يبطل بعد 5 دقائق
+CAPTCHA_CODE_TTL = 300          # التحدي يبطل بعد 5 دقائق
 CAPTCHA_MAX_ATTEMPTS = 3        # 3 محاولات بالدقيقة
 CAPTCHA_LOCK_WINDOW = 60        # مدة القفل بعد استنفاد المحاولات = دقيقة كاملة
 
-# كاش الحالة في الذاكرة:  telegram_id -> dict
-#   {
-#     'code': '4K72',
-#     'created_at': float,
-#     'expires_at': float,
-#     'attempts': int,           # محاولات الدقيقة الحالية
-#     'window_start': float,     # بداية نافذة الدقيقة
-#     'locked_until': float,     # مقفل حتى هذا الوقت
-#     'solved': bool,
-#     'revealed': bool,          # هل لمس الكود فظهر
-#   }
+# كاش الحالة: telegram_id -> dict
+#   kind: 'code' | 'math'
+#   code: الجواب الصحيح (نص)
+#   question: ما يُرسم في الصورة
 _captcha_state: dict = {}
 
-# أرقام عربية شائعة الاستخدام للمطابقة
 ARABIC_DIGITS = {
     '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
     '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
@@ -49,26 +37,14 @@ ARABIC_DIGITS = {
 
 
 def _normalize_code_input(raw: str) -> str:
-    """يطبّع إدخال المستخدم: حروف صغيرة→كبيرة، أرقام عربية/فارسية→إنكليزية، يزيل المسافات."""
+    """يطبّع إدخال المستخدم: حروف كبيرة، أرقام عربية→إنكليزية، بلا مسافات."""
     if not raw:
         return ''
-    s = str(raw).strip()
-    s = s.translate(str.maketrans(ARABIC_DIGITS))
-    s = s.replace(' ', '')
-    return s.upper()
-
-
-def generate_captcha_code() -> str:
-    """يولّد كود: 3 أرقام + حرف إنكليزي كبير (مثل 4K72)."""
-    digits = ''.join(random.choices(string.digits, k=3))
-    letter = random.choice(string.ascii_uppercase)
-    # خلط عشوائي لموضع الحرف بين الأرقام
-    pos = random.randint(0, 3)
-    return (digits[:pos] + letter + digits[pos:])
+    s = str(raw).strip().translate(str.maketrans(ARABIC_DIGITS))
+    return s.replace(' ', '').upper()
 
 
 def get_captcha_state(telegram_id: str) -> dict | None:
-    """يعيد حالة الكابتشا للمستخدم أو None."""
     return _captcha_state.get(str(telegram_id))
 
 
@@ -89,39 +65,45 @@ def is_captcha_locked(telegram_id: str) -> tuple[bool, int]:
 
 
 def start_captcha(telegram_id: str) -> dict:
-    """يبدأ كابتشا جديد للمستخدم (يلغي أي كود سابق)."""
+    """يبدأ تحدياً جديداً (يلغي أي تحدٍّ سابق)."""
     tid = str(telegram_id)
-    code = generate_captcha_code()
+    kind = random.choice(['code', 'math'])
+    if kind == 'math':
+        question, answer = captcha_image.generate_math()
+    else:
+        answer = captcha_image.generate_code()
+        question = answer
     now = time.time()
+    previous = _captcha_state.get(tid) or {}
     state = {
-        'code': code,
+        'kind': kind,
+        'code': answer,
+        'question': question,
         'created_at': now,
         'expires_at': now + CAPTCHA_CODE_TTL,
         'attempts': 0,
         'window_start': now,
-        'locked_until': 0.0,
+        # لا نمنح قفلاً مفتوحاً مجاناً: إذا كان القفل ساري نحتفظ به.
+        'locked_until': previous.get('locked_until', 0.0) if previous.get('locked_until', 0.0) > now else 0.0,
         'solved': False,
-        'revealed': False,
     }
     _captcha_state[tid] = state
     # Never expose the verification secret in application logs.
-    logger.info("🔐 Captcha started for %s", tid)
+    logger.info("🔐 Captcha (%s) started for %s", kind, tid)
     return state
 
 
 def regenerate_captcha(telegram_id: str) -> dict:
-    """يولّد كود جديد لنفس المستخدم (زر 🔄 كود جديد)."""
+    """زر 🔄 صورة جديدة."""
     return start_captcha(telegram_id)
 
 
 def verify_captcha(telegram_id: str, user_input: str) -> dict:
     """يتحقق من إدخال المستخدم.
 
-    يعيد dict:
-      {'ok': True}  عند النجاح
-      {'ok': False, 'reason': 'locked', 'wait': N}  مقفل
-      {'ok': False, 'reason': 'expired'}  انتهت صلاحية الكود
-      {'ok': False, 'reason': 'wrong', 'attempts_left': N}  خطأ
+    {'ok': True} | {'ok': False, 'reason': 'locked', 'wait': N} |
+    {'ok': False, 'reason': 'expired'} | {'ok': False, 'reason': 'wrong', 'attempts_left': N} |
+    {'ok': False, 'reason': 'no_captcha'}
     """
     tid = str(telegram_id)
     state = _captcha_state.get(tid)
@@ -130,21 +112,17 @@ def verify_captcha(telegram_id: str, user_input: str) -> dict:
 
     now = time.time()
 
-    # فحص القفل
     locked_until = state.get('locked_until', 0)
     if locked_until and now < locked_until:
         return {'ok': False, 'reason': 'locked', 'wait': int(locked_until - now)}
 
-    # انتهت صلاحية الكود
     if now >= state.get('expires_at', 0):
         return {'ok': False, 'reason': 'expired'}
 
-    # إعادة تعيين نافذة المحاولات إذا انتهت الدقيقة
     if now - state.get('window_start', 0) >= CAPTCHA_LOCK_WINDOW:
         state['attempts'] = 0
         state['window_start'] = now
 
-    # فحص المحاولات
     if state['attempts'] >= CAPTCHA_MAX_ATTEMPTS:
         state['locked_until'] = state['window_start'] + CAPTCHA_LOCK_WINDOW
         return {'ok': False, 'reason': 'locked', 'wait': int(state['locked_until'] - now)}
@@ -152,10 +130,9 @@ def verify_captcha(telegram_id: str, user_input: str) -> dict:
     normalized = _normalize_code_input(user_input)
     if normalized and normalized == state['code']:
         state['solved'] = True
-        logger.info(f"🔐 Captcha solved for {tid}")
+        logger.info("🔐 Captcha solved for %s", tid)
         return {'ok': True}
 
-    # خطأ
     state['attempts'] += 1
     attempts_left = CAPTCHA_MAX_ATTEMPTS - state['attempts']
     if attempts_left <= 0:
@@ -164,44 +141,23 @@ def verify_captcha(telegram_id: str, user_input: str) -> dict:
     return {'ok': False, 'reason': 'wrong', 'attempts_left': attempts_left}
 
 
-def reveal_captcha(telegram_id: str) -> bool:
-    """عند لمس الكود: يظهر ويعيد True إن كان لا يزال صالحاً."""
-    tid = str(telegram_id)
-    state = _captcha_state.get(tid)
-    if not state:
-        return False
-    if time.time() >= state.get('expires_at', 0):
-        return False
-    state['revealed'] = True
-    return True
-
-
 def clear_captcha(telegram_id: str):
-    """يمسح حالة الكابتشا (عند الحذف أو بعد الحل النهائي)."""
     _captcha_state.pop(str(telegram_id), None)
 
 
-def get_masked_display(telegram_id: str) -> str | None:
-    """يعيد نص الكود للعرض: مخفي إذا لم يُلمس، ظاهر إذا لمس."""
-    tid = str(telegram_id)
-    state = _captcha_state.get(tid)
-    if not state:
-        return None
-    if time.time() >= state.get('expires_at', 0):
-        return None
-    if state.get('revealed'):
-        return f"<code>{state['code']}</code>"
-    return '▰▰▰▰'
-
-
 def captcha_needs_refresh(telegram_id: str) -> bool:
-    """هل الكود منتهي ويحتاج توليد جديد؟"""
-    tid = str(telegram_id)
-    state = _captcha_state.get(tid)
+    """هل التحدي منتهٍ أو غير موجود أو محلول (يحتاج توليد جديد)؟"""
+    state = _captcha_state.get(str(telegram_id))
     if not state:
         return True
     if time.time() >= state.get('expires_at', 0):
         return True
-    if state.get('solved'):
-        return True
-    return False
+    return bool(state.get('solved'))
+
+
+def render_current_image(telegram_id: str) -> bytes | None:
+    """يرسم صورة التحدي الحالي (عملية CPU؛ استدعِها عبر asyncio.to_thread)."""
+    state = _captcha_state.get(str(telegram_id))
+    if not state:
+        return None
+    return captcha_image.render_captcha(state['kind'], state['question'])

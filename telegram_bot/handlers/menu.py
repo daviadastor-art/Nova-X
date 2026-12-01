@@ -1122,8 +1122,9 @@ async def create_ichancy_account_callback(callback: CallbackQuery, state: FSMCon
     # Begin authentication while the user is entering their credentials, so a
     # cold/expired agent token does not add a sign-in round trip at submit time.
     asyncio.create_task(_warm_ichancy_session())
-    await callback.message.edit_text("🧑‍💼 <b>إنشاء حساب iChancy</b>\n\nأرسل اسم المستخدم (أحرف إنجليزية وأرقام فقط):", parse_mode="HTML")
-    await state.set_state(BotStates.entering_ichancy_username)
+    # المسار الاحترافي الجديد: بيانات مقترحة + زر «أوافق» أو «تغيير البيانات».
+    from telegram_bot.handlers.onboarding import show_account_proposal
+    await show_account_proposal(callback.message, callback.from_user, state, edit=True)
     await callback.answer()
 
 

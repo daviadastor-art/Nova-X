@@ -91,8 +91,8 @@ class AIAssistantExperienceTests(unittest.TestCase):
     def test_captcha_prompt_has_clear_security_instructions(self):
         start_captcha("test-captcha-prompt")
         prompt = get_captcha_prompt_text("test-captcha-prompt")
-        self.assertIn("خطوة أمان لحماية حسابك", prompt)
-        self.assertIn("إظهار رمز التحقق", prompt)
+        self.assertIn("التحقق الأمني", prompt)
+        self.assertIn("صورة جديدة", prompt)
         self.assertNotIn("<code><code>", prompt)
 
     def test_captcha_secret_is_not_written_to_logs(self):

@@ -307,20 +307,26 @@ async def open_miniapp_shortcut_flow(message: Message, user_id, state: FSMContex
 # ================================================================
 
 @router.callback_query(F.data == "accept_terms")
-async def accept_terms_callback(callback: CallbackQuery):
-    """→ الإصلاح الأهم: عند الضغط على 'موافق' يتم تسجيل القبول وعرض القائمة الرئيسية."""
+async def accept_terms_callback(callback: CallbackQuery, state: FSMContext):
+    """عند الموافقة على الشروط: نسجّل القبول ثم ننتقل لخطوة إنشاء حساب iChancy."""
     telegram_id = str(callback.from_user.id)
     user = await asyncio.to_thread(repo.get_user, telegram_id)
     if not user:
         await asyncio.to_thread(repo.create_user, telegram_id, callback.from_user.username)
     await asyncio.to_thread(repo.update_user_terms, telegram_id, accepted=True)
+    user = await asyncio.to_thread(repo.get_user, telegram_id)
 
     try:
         await callback.message.delete()
     except Exception:
         pass
 
-    await show_main_menu(callback.message, callback.from_user.id)
+    if user and (user.get("ichancy_username") or user.get("player_id")):
+        await show_main_menu(callback.message, callback.from_user.id)
+    else:
+        # الخطوة الأخيرة: عرض بيانات الحساب المقترحة (أوافق / تغيير البيانات)
+        from telegram_bot.handlers.onboarding import show_account_proposal
+        await show_account_proposal(callback.message, callback.from_user, state, user_record=user)
     await callback.answer("✔️ شكراً لموافقتك على الشروط!")
 
 
@@ -407,31 +413,11 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
 
     # المستخدم العادي لا يرى القائمة الرئيسية قبل قبول الشروط
     if not is_admin_user(user_id) and user and not user.get('terms_accepted'):
-        # ─── فحص الكابتشا قبل الشروط للمستخدم الجديد ───
-        from telegram_bot.middlewares.captcha import (
-            is_captcha_solved as _captcha_solved,
-            captcha_needs_refresh as _captcha_needs_refresh,
-            start_captcha as _start_captcha,
-            is_captcha_locked as _is_captcha_locked,
-            get_masked_display as _get_masked_display,
-        )
+        # ─── الكابتشا أولاً: كابتشا ← اشتراك إجباري ← شروط ← إنشاء حساب ───
+        from telegram_bot.middlewares.captcha import is_captcha_solved as _captcha_solved
         if not _captcha_solved(telegram_id):
-            if _captcha_needs_refresh(telegram_id):
-                _start_captcha(telegram_id)
-            locked, wait = _is_captcha_locked(telegram_id)
-            if locked:
-                await message.answer(
-                    f"⏳ <b>محاولات التحقق خلصت</b>\n\n"
-                    f"وصلت للحد المتاح من المحاولات.\n"
-                    f"• انتظر <code>{html.escape(str(wait))}</code> ثانية\n\n"
-                    "🔄 بعد الانتظار، اضغط «إنشاء رمز جديد» للمتابعة.",
-                    reply_markup=get_captcha_revealed_keyboard(),
-                    parse_mode="HTML"
-                )
-                return
-            from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
-            captcha_text = get_captcha_prompt_text(telegram_id)
-            await message.answer(captcha_text, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
+            from telegram_bot import captcha_ui
+            await captcha_ui.send_captcha(message.bot, message.chat.id, telegram_id)
             return
         # الكابتشا محلول → اعرض الشروط
         await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode="HTML")
@@ -488,6 +474,8 @@ async def delete_confirm_callback(callback: CallbackQuery):
     # 🌟 (Update 20 / Perf) إبطال كاش قبول الشروط فوراً حتى لا يمر حساب محذوف من الميدلوير
     from telegram_bot.middlewares.terms_check import invalidate_terms_cache
     invalidate_terms_cache(telegram_id)
+    from telegram_bot.middlewares.captcha import clear_captcha
+    clear_captcha(telegram_id)
     await callback.message.edit_text(
         "✅ <b>تم حذف حسابك</b>\n\n"
         "انحذفت بيانات الحساب وأرصدته ومعاملاته.\n\n"
@@ -530,41 +518,18 @@ async def handle_web_app_data(message: Message):
 # ✔️ كابتشا — إظهار الكود، كود جديد، والتحقق من إدخال المستخدم
 # ================================================================
 
-@router.callback_query(F.data == "captcha_reveal")
-async def captcha_reveal_callback(callback: CallbackQuery):
-    """عند لمس زر إظهار الكود: يظهر الكود للمستخدم."""
-    telegram_id = str(callback.from_user.id)
-    from telegram_bot.middlewares.captcha import reveal_captcha, get_masked_display
-    from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
-
-    ok = reveal_captcha(telegram_id)
-    if not ok:
-        # الكود منتهي أو غير موجود → ولّد كود جديد
-        from telegram_bot.middlewares.captcha import start_captcha
-        start_captcha(telegram_id)
-
-    prompt = get_captcha_prompt_text(telegram_id)
-    try:
-        await callback.message.edit_text(prompt, reply_markup=get_captcha_revealed_keyboard(), parse_mode="HTML")
-    except Exception:
-        pass
-    await callback.answer("👁️ ظهر الرمز؛ ابعته هون متل ما هو.")
-
-
-@router.callback_query(F.data == "captcha_refresh")
+@router.callback_query(F.data.in_({"captcha_refresh", "captcha_reveal"}))
 async def captcha_refresh_callback(callback: CallbackQuery):
-    """زر 🔄 كود جديد: يولّد كود جديد."""
+    """زر 🔄 صورة جديدة (وأزرار الإظهار القديمة تعمل بنفس الطريقة)."""
     telegram_id = str(callback.from_user.id)
-    from telegram_bot.middlewares.captcha import regenerate_captcha
-    from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
+    from telegram_bot import captcha_ui
+    from telegram_bot.middlewares.captcha import is_captcha_solved
 
-    regenerate_captcha(telegram_id)
-    prompt = get_captcha_prompt_text(telegram_id)
-    try:
-        await callback.message.edit_text(prompt, reply_markup=get_captcha_keyboard(), parse_mode="HTML")
-    except Exception:
-        pass
-    await callback.answer("🔄 صار عندك رمز تحقق جديد.")
+    if is_captcha_solved(telegram_id):
+        await callback.answer("✅ تم التحقق مسبقاً، كمّل الخطوات.", show_alert=True)
+        return
+    await captcha_ui.refresh_captcha_message(callback.message, telegram_id)
+    await callback.answer("🔄 صورة جديدة جاهزة.")
 
 
 # ================================================================

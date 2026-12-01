@@ -533,8 +533,96 @@ async def captcha_refresh_callback(callback: CallbackQuery):
 
 
 # ================================================================
-# ✔️ المساعد الذكي — المدعوب بـ Groq AI
+# 🤖 المساعد الذكي «جود» — مدعوم بـ Groq AI
 # ================================================================
+
+def get_ai_welcome_keyboard():
+    """واجهة المساعد: اقتراحات سريعة ملوّنة (أخضر = إيداع/إنشاء، أحمر = سحب، أزرق = معلومات)."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            premium_button(text="💳 شحن رصيد البوت", callback_data="ai_quick:deposit", style="success"),
+            premium_button(text="💸 سحب رصيدي", callback_data="ai_quick:withdraw", style="danger"),
+        ],
+        [
+            premium_button(text="⚡ شحن iChancy", callback_data="ai_quick:game", style="success"),
+            premium_button(text="🆕 إنشاء حساب", callback_data="ai_quick:account", style="success"),
+        ],
+        [
+            premium_button(text="🎡 عجلة الحظ", callback_data="ai_quick:wheel", style="primary"),
+            premium_button(text="🪙 الإحالات", callback_data="ai_quick:referral", style="primary"),
+        ],
+        [premium_button(text="📲 تواصل مع الدعم", url=settings.SUPPORT_LINK, style="primary")],
+        [premium_button(text="🏠 القائمة الرئيسية", callback_data="back_to_main_menu", style="primary")],
+    ])
+
+
+def get_ai_answer_keyboard(question: str):
+    """أزرار ما بعد الرد: الإجراء المطابق للطلب (إن وجد) + متابعة المحادثة + الدعم + الرئيسية."""
+    rows = []
+    action = get_ai_action_keyboard(question)
+    if action:
+        rows.extend(action.inline_keyboard)
+    existing = {
+        (getattr(b, "callback_data", None) or getattr(b, "url", None))
+        for row in rows for b in row
+    }
+    follow_row = [premium_button(text="💬 سؤال آخر", callback_data="ai_assistant_continue", style="success")]
+    if settings.SUPPORT_LINK not in existing:
+        follow_row.append(premium_button(text="📲 تواصل مع الدعم", url=settings.SUPPORT_LINK, style="primary"))
+    rows.append(follow_row)
+    if "back_to_main_menu" not in existing:
+        rows.append([premium_button(text="🏠 القائمة الرئيسية", callback_data="back_to_main_menu", style="primary")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def get_ai_fallback_keyboard(question: str):
+    """عند تعذّر المساعد: لا نترك المستخدم عالقاً — الإجراء المناسب أو الدعم والقائمة."""
+    action = get_ai_action_keyboard(question)
+    if action:
+        rows = list(action.inline_keyboard)
+        if not any(
+            getattr(b, "callback_data", None) == "back_to_main_menu" for row in rows for b in row
+        ):
+            rows.append([premium_button(text="🏠 القائمة الرئيسية", callback_data="back_to_main_menu", style="primary")])
+        return InlineKeyboardMarkup(inline_keyboard=rows)
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [premium_button(text="📲 تواصل مع الدعم", url=settings.SUPPORT_LINK, style="primary")],
+        [premium_button(text="🏠 القائمة الرئيسية", callback_data="back_to_main_menu", style="primary")],
+    ])
+
+
+def format_ai_answer_html(answer: str, intent: str = None, sensitive: bool = False) -> str:
+    """يحوّل ردّ النموذج لرسالة HTML أنيقة: عنوان عريض + متن + تذكير أمان عند الحاجة."""
+    from telegram_bot.ai_assistant import AI_SENSITIVE_NOTICE, FINANCIAL_INTENTS
+
+    lines = answer.strip().split("\n", 1)
+    title = html.escape(lines[0].strip())
+    if len(lines) == 2 and 0 < len(lines[0].strip()) <= 60:
+        body = html.escape(lines[1].strip())
+        text = f"<b>{title}</b>\n\n{body}" if body else f"<b>{title}</b>"
+    else:
+        text = html.escape(answer.strip())
+    footers = []
+    if intent in FINANCIAL_INTENTS:
+        footers.append("🔒 <i>ما رح يتنفّذ أي إجراء مالي إلا بعد مراجعتك وتأكيدك بنفسك.</i>")
+    if sensitive:
+        footers.append(f"<i>{html.escape(AI_SENSITIVE_NOTICE)}</i>")
+    if footers:
+        text += "\n\n" + "\n".join(footers)
+    return text
+
+
+AI_WELCOME_TEXT = (
+    "🤖 <b>أهلاً فيك، أنا «جود» — مساعدك الذكي</b>\n\n"
+    "اكتب طلبك بأسلوبك العادي وأنا بفهمك وبوجّهك للخطوة الصح:\n"
+    "• شحن وسحب رصيد البوت\n"
+    "• شحن حساب iChancy والسحب منه\n"
+    "• إنشاء حساب، الهدايا، الإحالات والعروض\n"
+    "• أي سؤال عن خدمات البوت\n\n"
+    "<blockquote>🔒 لأمان حسابك: ما رح يتنفّذ أي إجراء مالي قبل ما تراجعه وتضغط بنفسك على زر التأكيد.</blockquote>\n"
+    "✍️ <b>اكتب سؤالك هون</b>، أو اختار من الاقتراحات السريعة 👇"
+)
+
 
 @router.callback_query(F.data == "ai_assistant_open")
 async def ai_assistant_open_callback(callback: CallbackQuery, state: FSMContext):
@@ -547,31 +635,44 @@ async def ai_assistant_open_callback(callback: CallbackQuery, state: FSMContext)
 
     await state.set_state(AIAssistantState.waiting_for_question)
 
-    text = (
-        "🤖 <b>أهلاً فيك بالمساعد الذكي!</b>\n\n"
-        "اكتب طلبك بأسلوبك، والمساعد بيساعدك بهالخدمات:\n"
-        "• إيداع أو سحب رصيد\n"
-        "• شحن حساب iChancy\n"
-        "• إنشاء حساب جديد أو الإجابة عن أسئلتك\n\n"
-        "🔒 <b>لأمان حسابك:</b> ما رح يتنفّذ أي إجراء مالي قبل ما تراجعه "
-        "وتضغط بنفسك على زر التأكيد.\n\n"
-        "💬 اكتب سؤالك أو طلبك هون للمتابعة."
-    )
+    keyboard = get_ai_welcome_keyboard()
     try:
-        await callback.message.edit_text(
-            text,
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[]),
-            parse_mode="HTML",
-        )
+        await callback.message.edit_text(AI_WELCOME_TEXT, reply_markup=keyboard, parse_mode="HTML")
     except Exception:
         try:
-            await callback.message.edit_reply_markup(
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[])
-            )
+            await callback.message.edit_reply_markup(reply_markup=InlineKeyboardMarkup(inline_keyboard=[]))
         except Exception:
             pass
-        await callback.message.answer(text, parse_mode="HTML")
-    await callback.answer("🤖 المساعد جاهز، اكتب سؤالك!")
+        await callback.message.answer(AI_WELCOME_TEXT, reply_markup=keyboard, parse_mode="HTML")
+    await callback.answer("🤖 جاهز! اكتب سؤالك.")
+
+
+@router.callback_query(F.data == "ai_assistant_continue")
+async def ai_assistant_continue_callback(callback: CallbackQuery, state: FSMContext):
+    """متابعة المحادثة مع المساعد مع الاحتفاظ بسياق الأسئلة السابقة."""
+    await state.set_state(AIAssistantState.waiting_for_question)
+    await callback.message.answer(
+        "💬 <b>تفضّل، أنا سامعك</b>\n\n"
+        "اكتب سؤالك التالي وبكمّل معك من وين وقفنا ✍️",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="🏠 القائمة الرئيسية", callback_data="back_to_main_menu", style="primary")],
+        ]),
+        parse_mode="HTML",
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ai_quick:"))
+async def ai_quick_callback(callback: CallbackQuery, state: FSMContext):
+    """أزرار الاقتراحات السريعة: تُرسل سؤالاً جاهزاً للمساعد مباشرة."""
+    from telegram_bot.ai_assistant import QUICK_QUESTIONS
+
+    question = QUICK_QUESTIONS.get(callback.data.split(":", 1)[1])
+    if not question:
+        await callback.answer()
+        return
+    await callback.answer("🤖 لحظة، عم جهّز جوابك…")
+    await _deliver_ai_answer(callback.message, state, str(callback.from_user.id), question)
 
 
 @router.message(AIAssistantState.waiting_for_question)
@@ -588,26 +689,58 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
         await state.clear()
         return
 
+    await _deliver_ai_answer(message, state, telegram_id, question)
+
+
+async def _deliver_ai_answer(message: Message, state: FSMContext, telegram_id: str, question: str):
+    """المنطق المشترك: توجيه الدعم، حدّ المعدّل، الاستدعاء، ثم رسالة منسّقة مع أزرار ملوّنة."""
     from telegram_bot.ai_assistant import (
+        AI_BUSY_MESSAGE,
+        AI_RATE_LIMIT_MESSAGE,
         AI_UNAVAILABLE_MESSAGE,
         GROQ_API_KEY,
+        add_to_conversation,
         ask_groq,
+        build_intent_hint,
+        check_rate_limit,
         get_conversation,
+        has_sensitive_data,
+        mark_inflight,
+        sanitize_user_text,
     )
+
+    intent = get_ai_action_intent(question)
+
     # Support routing is a deterministic bot action, not an AI-generated instruction.
-    support_keyboard = get_ai_action_keyboard(question)
-    if get_ai_action_intent(question) == "support":
+    if intent == "support":
         await state.clear()
         await message.answer(
-            "🔔 <b>فريق الدعم جاهز لمساعدتك!</b>",
-            reply_markup=support_keyboard,
+            "🔔 <b>فريق الدعم جاهز لمساعدتك!</b>\n\n"
+            "اضغط الزر تحت وراسلهم مباشرة، وبيردّوا عليك بأقرب وقت.",
+            reply_markup=get_ai_action_keyboard(question),
             parse_mode="HTML",
         )
         return
+
     if not GROQ_API_KEY:
         await state.clear()
         await message.answer(
             html.escape(AI_UNAVAILABLE_MESSAGE),
+            reply_markup=get_ai_fallback_keyboard(question),
+            parse_mode="HTML",
+        )
+        return
+
+    blocked = check_rate_limit(telegram_id)
+    if blocked == "busy":
+        # لا نمسح الحالة: المستخدم يقدر يعيد الإرسال بعد ثواني.
+        await message.answer(html.escape(AI_BUSY_MESSAGE), parse_mode="HTML")
+        return
+    if blocked == "limit":
+        await state.clear()
+        await message.answer(
+            html.escape(AI_RATE_LIMIT_MESSAGE),
+            reply_markup=get_ai_fallback_keyboard(question),
             parse_mode="HTML",
         )
         return
@@ -619,28 +752,32 @@ async def ai_assistant_answer_handler(message: Message, state: FSMContext):
         logger.debug("Could not send AI typing indicator", exc_info=True)
 
     # Send the question to Groq; fail closed with a user-facing message.
+    mark_inflight(telegram_id, True)
     try:
         history = get_conversation(telegram_id)
-        answer = await ask_groq(question, conversation_history=history)
+        answer = await ask_groq(
+            question,
+            conversation_history=history,
+            intent_hint=build_intent_hint(intent),
+        )
     except Exception:
         logger.exception("AI assistant request failed")
         answer = AI_UNAVAILABLE_MESSAGE
+    finally:
+        mark_inflight(telegram_id, False)
 
-    # Answer exactly one question per opening; show only an intent-matched action.
+    # Answer one question per turn; «سؤال آخر» reopens the chat with the saved context.
     await state.clear()
-    action_keyboard = (
-        get_ai_action_keyboard(question)
-        if answer != AI_UNAVAILABLE_MESSAGE else None
-    )
+    ok = answer != AI_UNAVAILABLE_MESSAGE
+    if ok:
+        add_to_conversation(telegram_id, "user", sanitize_user_text(question))
+        add_to_conversation(telegram_id, "assistant", answer)
+        text = format_ai_answer_html(answer, intent=intent, sensitive=has_sensitive_data(question))
+        keyboard = get_ai_answer_keyboard(question)
+    else:
+        text = html.escape(AI_UNAVAILABLE_MESSAGE)
+        keyboard = get_ai_fallback_keyboard(question)
     try:
-        await message.answer(
-            f"🤖 <b>ردّ المساعد الذكي</b>\n\n"
-            f"هاي الإجابة على طلبك:\n\n{html.escape(answer)}",
-            reply_markup=action_keyboard,
-            parse_mode="HTML"
-        )
+        await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
     except Exception:
-        await message.answer(
-            f"🤖 ردّ المساعد الذكي\n\nهاي الإجابة على طلبك:\n\n{answer}",
-            reply_markup=action_keyboard
-        )
+        await message.answer(answer if ok else AI_UNAVAILABLE_MESSAGE, reply_markup=keyboard)

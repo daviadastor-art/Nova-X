@@ -185,5 +185,198 @@ class AIAssistantAvailabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer, ai_assistant.AI_UNAVAILABLE_MESSAGE)
 
 
+class AIAssistantSmartnessTests(unittest.TestCase):
+    def test_long_numbers_are_masked_before_reaching_the_model(self):
+        cleaned = ai_assistant.sanitize_user_text("رقم بطاقتي 4111 1111 1111 1111 ساعدني")
+        self.assertNotIn("4111", cleaned)
+        self.assertIn("[رقم محجوب]", cleaned)
+        self.assertTrue(ai_assistant.has_sensitive_data("٤١١١١١١١١١١١١١١١"))
+        self.assertFalse(ai_assistant.has_sensitive_data("بدي اشحن 50000"))
+
+    def test_answer_cleaning_strips_markdown_and_think_blocks(self):
+        raw = "<think>تفكير داخلي</think>## 💸 سحب\n\n**مهم:** خطوات\n- أولاً\n- ثانياً\n\n\n\n`كود`"
+        cleaned = ai_assistant.clean_ai_answer(raw)
+        for bad in ("<think>", "**", "##", "`", "\n\n\n"):
+            self.assertNotIn(bad, cleaned)
+        self.assertIn("• أولاً", cleaned)
+
+    def test_long_answers_are_trimmed_cleanly(self):
+        cleaned = ai_assistant.clean_ai_answer("جملة قصيرة. " * 400)
+        self.assertLessEqual(len(cleaned), ai_assistant.AI_MAX_ANSWER_CHARS)
+
+    def test_every_service_intent_has_a_model_hint(self):
+        from telegram_bot.handlers.start import AI_ACTION_KEYWORDS
+        for intent in AI_ACTION_KEYWORDS:
+            if intent in {"games", "website", "app", "facebook"}:
+                continue
+            self.assertIsNotNone(ai_assistant.build_intent_hint(intent), intent)
+
+    def test_rate_limit_blocks_rapid_repeat_then_allows(self):
+        uid = "rate-limit-test-user"
+        self.assertIsNone(ai_assistant.check_rate_limit(uid))
+        self.assertEqual(ai_assistant.check_rate_limit(uid), "busy")
+
+    def test_conversation_history_is_capped_and_isolated(self):
+        uid = "history-test-user"
+        ai_assistant.clear_conversation(uid)
+        for i in range(25):
+            ai_assistant.add_to_conversation(uid, "user", f"q{i}")
+        history = ai_assistant.get_conversation(uid)
+        self.assertEqual(len(history), ai_assistant.MAX_HISTORY)
+        history.clear()  # تعديل النسخة لا يؤثر على الذاكرة
+        self.assertEqual(len(ai_assistant.get_conversation(uid)), ai_assistant.MAX_HISTORY)
+        ai_assistant.clear_conversation(uid)
+
+    def test_system_prompt_enforces_safety_and_format(self):
+        prompt = ai_assistant.SYSTEM_PROMPT
+        for needle in ("لا تخترع أرقام", "لا تؤكد أبداً", "18+", "👈", "تواصل مع الدعم"):
+            self.assertIn(needle, prompt)
+
+    def test_answer_html_bolds_title_and_adds_security_footer_for_money(self):
+        from telegram_bot.handlers.start import format_ai_answer_html
+        text = format_ai_answer_html("💸 سحب رصيد\n\n• خطوة <1>", intent="withdraw_bot")
+        self.assertTrue(text.startswith("<b>💸 سحب رصيد</b>"))
+        self.assertIn("&lt;1&gt;", text)
+        self.assertIn("🔒", text)
+        self.assertNotIn("🔒", format_ai_answer_html("🎡 عجلة\n\nشرح", intent="wheel"))
+
+    def test_answer_keyboard_has_action_followup_support_and_home(self):
+        from telegram_bot.handlers.start import get_ai_answer_keyboard
+        keyboard = get_ai_answer_keyboard("بدي اشحن البوت")
+        flat = [b for row in keyboard.inline_keyboard for b in row]
+        callbacks = [b.callback_data for b in flat if b.callback_data]
+        self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, "deposit_bot")
+        self.assertIn("ai_assistant_continue", callbacks)
+        self.assertIn("back_to_main_menu", callbacks)
+        self.assertTrue(any(b.url for b in flat))
+
+    def test_quick_questions_cover_welcome_buttons(self):
+        from telegram_bot.handlers.start import get_ai_welcome_keyboard
+        keys = {
+            b.callback_data.split(":", 1)[1]
+            for row in get_ai_welcome_keyboard().inline_keyboard for b in row
+            if b.callback_data and b.callback_data.startswith("ai_quick:")
+        }
+        self.assertEqual(keys, set(ai_assistant.QUICK_QUESTIONS))
+
+
+class ButtonPaletteTests(unittest.TestCase):
+    VALID = {"primary", "success", "danger"}
+
+    def test_every_style_is_a_valid_telegram_color(self):
+        from telegram_bot.keyboards.premium import premium_button
+        samples = (
+            ("💸 سحب من البوت", {"callback_data": "withdraw_bot"}, "danger"),
+            ("➕ شحن البوت", {"callback_data": "deposit_bot"}, "success"),
+            ("🧧 إهداء رصيد", {"callback_data": "gift_send"}, "success"),
+            ("🔁 السجل", {"callback_data": "history_menu"}, "primary"),
+            ("🏡 العودة للقائمة الرئيسية", {"callback_data": "back_to_main_menu"}, "primary"),
+            ("❌ إلغاء", {"callback_data": "reject_terms"}, "danger"),
+            ("📍 الشروط", {"callback_data": "show_terms_only"}, "primary"),
+            ("عنوان بلا كلمات مفتاحية", {"callback_data": "something"}, "primary"),
+        )
+        for text, kwargs, expected in samples:
+            with self.subTest(text=text):
+                self.assertEqual(premium_button(text=text, **kwargs).style, expected)
+
+    def test_no_button_is_left_uncolored_in_main_and_ai_menus(self):
+        from telegram_bot.handlers import start as start_handler
+        from telegram_bot.keyboards import inline
+        with patch.object(inline.repo, "get_button_link", return_value="https://example.com"):
+            keyboards = [
+                inline.get_main_menu_keyboard(is_admin=True),
+                inline.get_terms_keyboard(),
+                inline.get_ichancy_submenu(has_account=True),
+                inline.get_ichancy_submenu(has_account=False),
+                start_handler.get_ai_welcome_keyboard(),
+                start_handler.get_ai_answer_keyboard("بدي اسحب من البوت"),
+            ]
+        for keyboard in keyboards:
+            for row in keyboard.inline_keyboard:
+                for button in row:
+                    with self.subTest(button=button.text):
+                        self.assertIn(button.style, self.VALID)
+
+
+class AIAssistantFlowTests(unittest.IsolatedAsyncioTestCase):
+    def _message(self, text="بدي اعرف عن العروض"):
+        return SimpleNamespace(
+            from_user=SimpleNamespace(id=987001),
+            text=text,
+            answer=AsyncMock(),
+            answer_chat_action=AsyncMock(),
+        )
+
+    async def test_successful_answer_is_formatted_saved_and_sent_with_buttons(self):
+        ai_assistant.clear_conversation("987001")
+        ai_assistant._last_request.pop("987001", None)
+        message, state = self._message("بدي اسحب من البوت"), SimpleNamespace(clear=AsyncMock())
+        fake = AsyncMock(return_value="💸 سحب رصيد البوت\n\n• خطوة وحدة\n\n👈 اضغط «سحب من البوت».")
+        with patch.object(ai_assistant, "GROQ_API_KEY", "test-key"), \
+                patch.object(ai_assistant, "ask_groq", fake):
+            await ai_assistant_answer_handler(message, state)
+        kwargs = fake.await_args.kwargs
+        self.assertIn("الزر", kwargs["intent_hint"])
+        text = message.answer.await_args.args[0]
+        self.assertIn("<b>💸 سحب رصيد البوت</b>", text)
+        self.assertIn("🔒", text)
+        markup = message.answer.await_args.kwargs["reply_markup"]
+        self.assertEqual(markup.inline_keyboard[0][0].callback_data, "withdraw_bot")
+        self.assertEqual(len(ai_assistant.get_conversation("987001")), 2)
+        ai_assistant.clear_conversation("987001")
+
+    async def test_unavailable_answer_still_offers_a_way_forward(self):
+        ai_assistant._last_request.pop("987001", None)
+        message, state = self._message("شو في عروض؟"), SimpleNamespace(clear=AsyncMock())
+        with patch.object(ai_assistant, "GROQ_API_KEY", "test-key"), \
+                patch.object(ai_assistant, "ask_groq", AsyncMock(return_value=ai_assistant.AI_UNAVAILABLE_MESSAGE)):
+            await ai_assistant_answer_handler(message, state)
+        self.assertIn("غير متاح حالياً", message.answer.await_args.args[0])
+        self.assertIsNotNone(message.answer.await_args.kwargs["reply_markup"])
+        self.assertEqual(ai_assistant.get_conversation("987001"), [])
+
+    async def test_rapid_second_question_gets_busy_notice_without_calling_ai(self):
+        message, state = self._message("سؤال أول"), SimpleNamespace(clear=AsyncMock())
+        ai_assistant._last_request["987001"] = ai_assistant.time.monotonic()
+        fake = AsyncMock(return_value="x")
+        with patch.object(ai_assistant, "GROQ_API_KEY", "test-key"), \
+                patch.object(ai_assistant, "ask_groq", fake):
+            await ai_assistant_answer_handler(message, state)
+        fake.assert_not_awaited()
+        self.assertIn("لحظة", message.answer.await_args.args[0])
+        state.clear.assert_not_awaited()
+
+    async def test_payload_includes_intent_hint_history_and_masks_numbers(self):
+        captured = {}
+
+        class FakeResponse:
+            status = 200
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return None
+            async def json(self): return {"choices": [{"message": {"content": "**رد** نظيف"}}]}
+
+        class FakeSession:
+            def __init__(self, **kw): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return None
+            def post(self, url, *, json, headers):
+                captured.update(json)
+                return FakeResponse()
+
+        with patch.object(ai_assistant, "GROQ_API_KEY", "k"), \
+                patch.object(ai_assistant, "GROQ_MODEL", "openai/gpt-oss-120b"), \
+                patch.object(ai_assistant.aiohttp, "ClientSession", FakeSession):
+            answer = await ai_assistant.ask_groq(
+                "رقمي 1234567890123456",
+                conversation_history=[{"role": "user", "content": "سابق"}],
+                intent_hint="تلميح",
+            )
+        self.assertEqual(answer, "رد نظيف")
+        roles = [m["role"] for m in captured["messages"]]
+        self.assertEqual(roles, ["system", "system", "user", "user"])
+        self.assertNotIn("1234567890123456", captured["messages"][-1]["content"])
+        self.assertEqual(captured["reasoning_effort"], "low")
+
+
 if __name__ == "__main__":
     unittest.main()

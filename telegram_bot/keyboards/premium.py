@@ -153,41 +153,64 @@ def _is_ichancy_transfer_label(text: str) -> bool:
         and ("اللعبة" in value or "ichancy" in lowered)
     )
 
-def _button_style(text: object, kwargs: dict) -> str | None:
-    """Apply a decorative, balanced Telegram-native palette by action family."""
-    if kwargs.get("style"):
-        return None
+# Telegram (Bot API 9.4+) accepts only these three colors; "default" is not a
+# valid value, so every button gets one of them and none stays uncolored.
+VALID_BUTTON_STYLES = ("primary", "success", "danger")
+
+_BACK_WORDS = ("الرئيسية", "عودة", "العودة", "رجوع", "الرجوع", "القائمة")
+_CANCEL_WORDS = ("إلغاء", "الغاء", "رفض", "حذف", "إغلاق", "اغلاق", "إيقاف", "ايقاف", "حظر", "إنهاء", "انهاء")
+_CONFIRM_WORDS = (
+    "شحن", "إيداع", "ايداع", "تأكيد", "تاكيد", "موافق", "اعتماد", "إنشاء", "انشاء",
+    "إهداء", "اهداء", "العروض", "مسابقات", "مسابقة", "تحميل", "إرسال", "ارسال",
+    "تفعيل", "استخدام كود", "استرداد", "شراء", "ابدأ", "ابدا", "تسجيل", "حفظ", "JudeSpin",
+    "المساعد الذكي", "سؤال جديد", "سؤال آخر", "فتح JudeSpin",
+)
+_WITHDRAW_WORDS = ("سحب", "تحويل للخارج")
+# Callback hints are matched as whole tokens (split on non-alphanumerics) so that
+# e.g. "gift_send" never matches "end" and "bank" never matches "ban".
+_CANCEL_CALLBACK_TOKENS = frozenset({"cancel", "reject", "delete", "close", "ban", "stop"})
+_CONFIRM_CALLBACK_TOKENS = frozenset({
+    "deposit", "accept", "confirm", "create", "redeem", "offers", "offer", "submit",
+    "wheel", "buy", "approve", "save", "start", "ai",
+})
+
+
+def _button_style(text: object, kwargs: dict) -> str:
+    """Pick a Telegram-native color for every button by action family.
+
+    green  (success): money-in, confirmation, creation, rewards, AI
+    red    (danger):  withdrawals, cancel / reject / delete
+    blue   (primary): navigation, information, links, menus (the default)
+    """
+    explicit = kwargs.get("style")
+    if explicit in VALID_BUTTON_STYLES:
+        return explicit
     value = str(text or "")
     callback = str(kwargs.get("callback_data") or "").lower()
-    if callback in {"history_menu", "message_admin", "contact_us", "show_terms_only", "back_to_main_menu"}:
-        return "default"
-    if callback in {"gift_redeem"}:
+    callback_tokens = set(re.split(r"[^a-z0-9]+", callback)) - {""}
+
+    # Navigation always stays calm blue, even if the label mentions an action.
+    if callback in {"back_to_main_menu", "main_menu"} or callback.startswith("back"):
         return "primary"
-    if any(word in value for word in ("شحن", "إيداع", "ايداع", "تأكيد", "تاكيد", "موافق", "إنشاء", "انشاء", "إهداء", "العروض", "مسابقات", "تحميل", "إرسال", "ارسال")):
-        return "success"
-    if any(word in value for word in ("سحب", "إلغاء", "الغاء", "رفض", "حذف", "إغلاق", "اغلاق")):
-        return "danger"
-    if "deposit" in callback or any(word in callback for word in ("accept", "confirm", "create", "gift_send", "offer", "contest_submit")):
-        return "success"
-    if "withdraw" in callback or any(word in callback for word in ("cancel", "reject", "delete", "close")):
-        return "danger"
-    if any(word in value for word in (
-        "حساب", "لوحة", "إحالات", "احالات", "الشروحات", "ألعاب", "المتصدرون", "بطاقات",
-        "الموقع", "دعم", "مساعدة", "معلومات", "عودة", "رجوع", "بحث", "القائمة", "شروط",
-    )) or any(word in callback for word in (
-        "menu", "account", "referral", "support", "guide", "game", "leaderboard",
-        "prediction", "website",
-    )):
+    if any(word in value for word in _BACK_WORDS) and not any(w in value for w in _WITHDRAW_WORDS):
         return "primary"
-    return "default"
+
+    if any(word in value for word in _CANCEL_WORDS) or (callback_tokens & _CANCEL_CALLBACK_TOKENS):
+        return "danger"
+    if any(word in value for word in _CONFIRM_WORDS):
+        return "success"
+    if any(word in value for word in _WITHDRAW_WORDS) or "withdraw" in callback:
+        return "danger"
+    if "gift_send" in callback or (callback_tokens & _CONFIRM_CALLBACK_TOKENS):
+        return "success"
+    return "primary"
+
 
 def premium_button(*, text: str, **kwargs):
     """Build a button with a premium icon when Telegram/aiogram supports it."""
     requested_icon = kwargs.pop("icon_custom_emoji_id", None) or _icon_for_text(text)
     icon_id = requested_icon if CUSTOM_EMOJI_BUTTONS_ENABLED else None
-    style = _button_style(text, kwargs)
-    if style:
-        kwargs["style"] = style
+    kwargs["style"] = _button_style(text, kwargs)
     if icon_id:
         try:
             # Keep the old visible emoji on these two game actions; Telegram

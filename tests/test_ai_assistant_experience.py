@@ -257,7 +257,8 @@ class AIAssistantSmartnessTests(unittest.TestCase):
             for row in get_ai_welcome_keyboard().inline_keyboard for b in row
             if b.callback_data and b.callback_data.startswith("ai_quick:")
         }
-        self.assertEqual(keys, set(ai_assistant.QUICK_QUESTIONS))
+        self.assertEqual(keys, set(ai_assistant.QUICK_QUESTIONS) - {"account"})
+        self.assertIn("account", ai_assistant.QUICK_QUESTIONS)
 
 
 class ButtonPaletteTests(unittest.TestCase):

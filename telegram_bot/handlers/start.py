@@ -543,10 +543,7 @@ def get_ai_welcome_keyboard():
             premium_button(text="💳 شحن رصيد البوت", callback_data="ai_quick:deposit", style="success"),
             premium_button(text="💸 سحب رصيدي", callback_data="ai_quick:withdraw", style="danger"),
         ],
-        [
-            premium_button(text="⚡ شحن iChancy", callback_data="ai_quick:game", style="success"),
-            premium_button(text="🆕 إنشاء حساب", callback_data="ai_quick:account", style="success"),
-        ],
+        [premium_button(text="⚡ شحن iChancy", callback_data="ai_quick:game", style="success")],
         [
             premium_button(text="🎡 عجلة الحظ", callback_data="ai_quick:wheel", style="primary"),
             premium_button(text="🪙 الإحالات", callback_data="ai_quick:referral", style="primary"),

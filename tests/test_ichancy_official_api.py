@@ -123,7 +123,7 @@ class OfficialApiAuthenticationTests(unittest.TestCase):
 
     def test_deposit_uses_nps_currency_and_documented_payload(self):
         client = client_with_mock_session()
-        client._official_request = Mock(return_value={"status": True, "result": {"balance": 200}})
+        client._official_request = Mock(return_value={"status": True, "result": {"balance": 200}, "_http_status": 200})
 
         self.assertTrue(client._transfer_money("123", 200, "test deposit"))
 
@@ -138,11 +138,12 @@ class OfficialApiAuthenticationTests(unittest.TestCase):
                 "moneyStatus": 5,
             },
             "official depositToPlayer",
+            uncertain_on_transport_error=True,
         )
 
     def test_withdraw_uses_nps_currency_and_negative_amount(self):
         client = client_with_mock_session()
-        client._official_request = Mock(return_value={"status": True, "result": {"balance": 0}})
+        client._official_request = Mock(return_value={"status": True, "result": {"balance": 0}, "_http_status": 200})
 
         self.assertTrue(client._withdraw_money("123", 200, "test withdrawal"))
 
@@ -157,6 +158,7 @@ class OfficialApiAuthenticationTests(unittest.TestCase):
                 "moneyStatus": 5,
             },
             "official withdrawFromPlayer",
+            uncertain_on_transport_error=True,
         )
 
     def test_agent_transaction_report_filters_nps_currency(self):
@@ -259,6 +261,29 @@ class OfficialApiAuthenticationTests(unittest.TestCase):
 
         import asyncio
         asyncio.run(run_check())
+
+
+    def test_successful_transfer_does_not_depend_on_immediate_balance_read(self):
+        client = IChancyClient.__new__(IChancyClient)
+        client._transfer_money = Mock(return_value=True)
+        client.get_player_balance = AsyncMock(return_value=100)
+
+        import asyncio
+        with patch("ichancy_api.client.settings.VERIFY_ICHANCY_TRANSFER", True):
+            result = asyncio.run(client.deposit_to_player("123", 25))
+
+        self.assertTrue(result["success"])
+        client.get_player_balance.assert_not_awaited()
+
+    def test_transport_error_during_transfer_is_uncertain(self):
+        client = client_with_mock_session()
+        client._official_request = Mock(return_value={
+            "status": None, "result": None, "_uncertain": True, "message": "read timeout",
+        })
+
+        result = client._withdraw_money("123", 50)
+
+        self.assertTrue(result["uncertain"])
 
 
 if __name__ == "__main__":

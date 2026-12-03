@@ -604,6 +604,7 @@ async def deposit_to_player_game(
     🔐 آمن ذرياً (Update 3): يخصم المبلغ مسبقاً قبل استدعاء الـ API،
     فلو فشل الـ API يُعاد الرصيد فوراً. مستحيل ضياع/تضاعف المبلغ.
     """
+    tx_id = None
     try:
         logger.info(f"🔁 Starting deposit_to_player for user {user_id}, amount_syp: {amount_syp}")
         user = await asyncio.to_thread(repo.get_user, user_id)
@@ -673,6 +674,7 @@ async def deposit_to_player_game(
                     f"🚧 السبب: {error_msg}\n"
                     f"📍 المعاملة بقيت pending: <code>#{tx_id}</code>"
                 )
+                await notify_admins(bot, log_text)
                 await send_log_message(bot, log_text)
                 return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': error_msg}
             # 🔐 إعادة الرصيد فوراً بعد فشل مؤكد للـ API
@@ -698,14 +700,15 @@ async def deposit_to_player_game(
         if not isinstance(confirmation, dict) or not confirmation.get('success'):
             error_msg = (confirmation or {}).get('reason', 'database_confirmation_failed') if isinstance(confirmation, dict) else 'database_confirmation_failed'
             logger.error("iChancy deposit succeeded but local confirmation failed for tx #%s: %s", tx_id, error_msg)
-            await send_log_message(
-                bot,
+            alert_text = (
                 "🚧 <b>شحن iChancy نُفّذ لكن تأكيد قاعدة البيانات تعذّر</b>\n\n"
                 f"🧑‍💼 المستخدم: {username} ({user_id})\n"
                 f"🕹️ حساب اللعبة: {player_id}\n"
                 f"📍 المعاملة المعلّقة: <code>#{tx_id}</code>\n"
                 "لم تتم إعادة الرصيد تلقائياً؛ يلزم التحقق اليدوي لتجنب تكرار الشحن."
             )
+            await notify_admins(bot, alert_text)
+            await send_log_message(bot, alert_text)
             return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': str(error_msg)}
 
         logger.info(f"✔️ depositToPlayer successful for user {user_id} (tx #{tx_id})")
@@ -743,6 +746,14 @@ async def deposit_to_player_game(
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         )
         await send_log_message(bot, log_text)
+        if tx_id is not None:
+            try:
+                still_pending = await asyncio.to_thread(repo.is_transaction_pending, tx_id)
+            except Exception:
+                still_pending = True
+            if still_pending:
+                await notify_admins(bot, log_text + f"\n📍 المعاملة بقيت معلّقة: <code>#{tx_id}</code>")
+                return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': str(e)}
         return False
 
 
@@ -758,6 +769,7 @@ async def withdraw_from_player_game(
     ثم نضيف الرصيد فقط عند النجاح. مستحيل ضياع/تضاعف المبلغ.
     🌟 (Rollover Guard): يمنع السحب إذا كان هناك بونص محجوز لم يتم تدويره.
     """
+    tx_id = None
     try:
         logger.info(f"🔁 Starting withdraw_from_player for user {user_id}, amount_nsp: {amount_nsp}")
         user = await asyncio.to_thread(repo.get_user, user_id)
@@ -797,6 +809,20 @@ async def withdraw_from_player_game(
         if not withdraw_result or not withdraw_result.get('success'):
             error_msg = withdraw_result.get('message', 'Unknown error') if withdraw_result else 'No response'
             logger.error(f"⛔ withdrawFromPlayer API failed: {error_msg}")
+            if withdraw_result and withdraw_result.get('uncertain'):
+                # The request may have completed before the transport failed. Keep it pending.
+                alert_text = (
+                    "🚧 <b>سحب iChancy غير مؤكد — يحتاج مطابقة</b>\n\n"
+                    f"🧑‍💼 المستخدم: {username} ({user_id})\n"
+                    f"🕹️ حساب اللعبة: {player_id}\n"
+                    f"🪙 المبلغ: {int(amount_nsp):,} ل.س جديدة (NPS)\n"
+                    f"📍 المعاملة بقيت معلّقة: <code>#{tx_id}</code>\n"
+                    f"🔎 السبب: {error_msg}\n"
+                    "لا تعيدوا تنفيذ العملية قبل مطابقة رصيد اللاعب وسجل حركات أشانسي."
+                )
+                await notify_admins(bot, alert_text)
+                await send_log_message(bot, alert_text)
+                return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': error_msg}
             # 🔐 تعليم المعاملة كفاشلة دون إضافة رصيد (المبلغ لم يُخصم من اللعبة)
             if tx_id:
                 await asyncio.to_thread(repo.update_transaction_status, tx_id, 'failed')
@@ -816,7 +842,17 @@ async def withdraw_from_player_game(
         settlement = await asyncio.to_thread(repo.settle_game_withdraw_with_active_bonus, user_id, amount_nsp, tx_id=tx_id)
         if not settlement.get('ok'):
             logger.error(f"⛔ settlement failed after iChancy withdraw: {settlement}")
-            return {'success': False, 'reason': 'settlement_failed'}
+            alert_text = (
+                "🚧 <b>iChancy أكد السحب لكن تسوية البوت فشلت</b>\n\n"
+                f"🧑‍💼 المستخدم: {username} ({user_id})\n"
+                f"🕹️ حساب اللعبة: {player_id}\n"
+                f"🪙 المبلغ المؤكد سحبه: {int(amount_nsp):,} ل.س جديدة (NPS)\n"
+                f"📍 المعاملة المعلّقة: <code>#{tx_id}</code>\n"
+                "يلزم استكمال إضافة الرصيد بعد التحقق؛ لا تعيدوا طلب السحب من iChancy."
+            )
+            await notify_admins(bot, alert_text)
+            await send_log_message(bot, alert_text)
+            return {'success': False, 'uncertain': True, 'reason': 'settlement_failed', 'tx_id': tx_id}
         cash_credited = int(settlement.get('cash_credited') or 0)
         bonus_deducted = int(settlement.get('bonus_deducted') or 0)
         logger.info(f"✔️ withdrawFromPlayer successful for user {user_id}")
@@ -842,6 +878,14 @@ async def withdraw_from_player_game(
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         )
         await send_log_message(bot, log_text)
+        if tx_id is not None:
+            try:
+                still_pending = await asyncio.to_thread(repo.is_transaction_pending, tx_id)
+            except Exception:
+                still_pending = True
+            if still_pending:
+                await notify_admins(bot, log_text + f"\n📍 المعاملة بقيت معلّقة: <code>#{tx_id}</code>")
+                return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': str(e)}
         return False
 
 
@@ -3543,14 +3587,24 @@ async def confirm_game_withdraw_callback(callback: CallbackQuery, state: FSMCont
         )
         await safe_answer_callback(callback, "تم السحب بنجاح!")
     else:
-        await safe_edit_text(
-            callback.message,
-            "⛔ <b>فشلت عملية السحب من اللعبة!</b>\n\nلم يتم إضافة أي رصيد للبوت. قد يكون السبب:\n"
-            "• تغيّر رصيدك في اللعبة أثناء العملية\n• فشل الاتصال بخوادم iChancy\n\nحاول مجدداً بعد قليل.",
-            reply_markup=get_user_menu_keyboard(callback.from_user.id),
-            parse_mode="HTML"
-        )
-        await safe_answer_callback(callback, "فشل السحب.", show_alert=True)
+        if isinstance(result, dict) and result.get('uncertain'):
+            await safe_edit_text(
+                callback.message,
+                "🚧 <b>السحب قيد المراجعة</b>\n\n"
+                "تعذّر تأكيد اكتمال العملية محليًا، وقد يكون المبلغ خُصم من حساب اللعبة. أبقينا الطلب معلّقًا للمطابقة، "
+                "ولم نعد إرسال السحب حتى لا يتكرر. ستتم مراجعة رصيدك وسجل الحركة.",
+                reply_markup=get_user_menu_keyboard(callback.from_user.id),
+                parse_mode="HTML"
+            )
+            await safe_answer_callback(callback, "العملية قيد المراجعة", show_alert=True)
+        else:
+            await safe_edit_text(
+                callback.message,
+                "⛔ <b>فشلت عملية السحب من اللعبة!</b>\n\nرفضت iChancy العملية أو لم تؤكدها. لم نضف رصيدًا للبوت. راجع الدعم إذا استمر الخطأ.",
+                reply_markup=get_user_menu_keyboard(callback.from_user.id),
+                parse_mode="HTML"
+            )
+            await safe_answer_callback(callback, "فشل السحب.", show_alert=True)
 
 
 # ================================================================

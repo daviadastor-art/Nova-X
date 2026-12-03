@@ -203,7 +203,7 @@ class IChancyClient:
             logger.error("Official API sign-in skipped: AGENT_USERNAME/AGENT_PASSWORD is not configured")
             return False
         base = str(self._official_api_base_url or self.BASE_URL).rstrip("/")
-        url = f"{base}{self.OFFICIAL_API_PREFIX}/signin"
+        url = f"{base}{self.OFFICIAL_API_PREFIX}/signIn"
         try:
             response = self._post_json_without_cookies(
                 url,
@@ -264,7 +264,7 @@ class IChancyClient:
             logger.error("Official refresh network error: %s", exc)
             return False
 
-    def _official_request(self, endpoint, payload, operation=None):
+    def _official_request(self, endpoint, payload, operation=None, uncertain_on_transport_error=False):
         """Call an API endpoint with Bearer auth and automatic token rotation.
 
         A decoded API error is returned as a dict; no request falls back to
@@ -318,10 +318,20 @@ class IChancyClient:
                     if refreshed:
                         continue
                 if data is None:
+                    if uncertain_on_transport_error:
+                        uncertain = response.status_code < 400 or response.status_code >= 500
+                        return {"status": None, "result": None, "_uncertain": uncertain,
+                                "_http_status": response.status_code,
+                                "message": f"{operation}: response could not be confirmed (HTTP {response.status_code})"}
                     return None
+                if isinstance(data, dict):
+                    data.setdefault("_http_status", response.status_code)
                 return data
             except requests.RequestException as exc:
                 logger.error("%s network error: %s", operation, exc)
+                if uncertain_on_transport_error:
+                    return {"status": None, "result": None, "_uncertain": True,
+                            "message": f"{operation}: transport error after request dispatch ({type(exc).__name__})"}
                 return None
         return None
 
@@ -590,8 +600,13 @@ class IChancyClient:
 
     def _transfer_money(self, player_id, amount, comment=None):
         official_payload = {"amount": amount, "comment": comment or "", "playerId": str(player_id), "currencyCode": self.OFFICIAL_CURRENCY_CODE, "currency": self.OFFICIAL_CURRENCY_CODE, "moneyStatus": 5}
-        official = self._official_request("/global/api/UserApi/depositToPlayer", official_payload, "official depositToPlayer")
-        if isinstance(official, dict) and official.get("result") and official.get("status") is not False:
+        official = self._official_request("/global/api/UserApi/depositToPlayer", official_payload, "official depositToPlayer", uncertain_on_transport_error=True)
+        if isinstance(official, dict) and official.get("_uncertain"):
+            return {"uncertain": True, "message": official.get("message", "تعذر تأكيد نتيجة الشحن من iChancy")}
+        http_status = official.get("_http_status") if isinstance(official, dict) else None
+        if http_status == 408 or (isinstance(http_status, int) and (http_status >= 500 or 200 <= http_status < 300 and http_status != 200)):
+            return {"uncertain": True, "message": f"depositToPlayer returned HTTP {http_status}; execution must be reconciled"}
+        if isinstance(official, dict) and official.get("_http_status") == 200 and official.get("status") is True and isinstance(official.get("result"), dict):
             logger.info("Official API transferred +%s NPS to Player: %s", amount, player_id)
             return True
         logger.error(
@@ -602,8 +617,13 @@ class IChancyClient:
 
     def _withdraw_money(self, player_id, amount, comment=None):
         official_payload = {"amount": -abs(amount), "comment": comment or "", "playerId": str(player_id), "currencyCode": self.OFFICIAL_CURRENCY_CODE, "currency": self.OFFICIAL_CURRENCY_CODE, "moneyStatus": 5}
-        official = self._official_request("/global/api/UserApi/withdrawFromPlayer", official_payload, "official withdrawFromPlayer")
-        if isinstance(official, dict) and official.get("result") and official.get("status") is not False:
+        official = self._official_request("/global/api/UserApi/withdrawFromPlayer", official_payload, "official withdrawFromPlayer", uncertain_on_transport_error=True)
+        if isinstance(official, dict) and official.get("_uncertain"):
+            return {"uncertain": True, "message": official.get("message", "تعذر تأكيد نتيجة السحب من iChancy")}
+        http_status = official.get("_http_status") if isinstance(official, dict) else None
+        if http_status == 408 or (isinstance(http_status, int) and (http_status >= 500 or 200 <= http_status < 300 and http_status != 200)):
+            return {"uncertain": True, "message": f"withdrawFromPlayer returned HTTP {http_status}; execution must be reconciled"}
+        if isinstance(official, dict) and official.get("_http_status") == 200 and official.get("status") is True and isinstance(official.get("result"), dict):
             logger.info("Official API withdrew -%s NPS from Player: %s", amount, player_id)
             return True
         logger.error(
@@ -742,42 +762,30 @@ class IChancyClient:
     # ================================================================
 
     async def deposit_to_player(self, player_id, amount, comment=None):
-        """إيداع مبلغ في حساب اللاعب مع تحقق رصيد بعد العملية قبل إعلان النجاح."""
+        """اعتبار رد النجاح الرسمي حاسمًا؛ نتيجة النقل المجهولة تبقى للمطابقة اليدوية."""
         try:
-            before_balance = await self.get_player_balance(player_id) if getattr(settings, 'VERIFY_ICHANCY_TRANSFER', True) else None
             ok = await asyncio.to_thread(self._transfer_money, player_id, amount, comment)
+            if isinstance(ok, dict) and ok.get('uncertain'):
+                return {'success': False, 'uncertain': True, 'message': ok.get('message')}
             if not ok:
                 return {'success': False, 'message': 'فشل الإيداع في حساب اللاعب (لم يؤكد الـ API العملية).'}
-            if getattr(settings, 'VERIFY_ICHANCY_TRANSFER', True):
-                verified, after_balance = await self._verify_transfer_balance(
-                    player_id, before_balance, amount, "deposit"
-                )
-                if verified:
-                    return {'success': True, 'message': 'تم الإيداع وتحقق الرصيد بنجاح.', 'player_id': player_id, 'amount': amount, 'before_balance': before_balance, 'after_balance': after_balance}
-                return {'success': False, 'uncertain': True, 'message': f'أرسل API نتيجة نجاح، لكن لم يتم تأكيد زيادة رصيد اللاعب بعد التحقق. قبل={before_balance}'}
-            return {'success': True, 'message': 'تم الإيداع في حساب اللاعب بنجاح.', 'player_id': player_id, 'amount': amount}
+            return {'success': True, 'message': 'تم الإيداع حسب رد iChancy الرسمي.', 'player_id': player_id, 'amount': amount}
         except Exception as e:
             logger.error(f"deposit_to_player exception: {e}")
-            return {'success': False, 'message': str(e)}
+            return {'success': False, 'uncertain': True, 'message': f'تعذر تأكيد نتيجة الشحن: {type(e).__name__}'}
 
     async def withdraw_from_player(self, player_id, amount, comment=None):
-        """سحب مبلغ من حساب اللاعب مع تحقق رصيد بعد العملية قبل إعلان النجاح."""
+        """اعتبار رد النجاح الرسمي حاسمًا؛ نتيجة النقل المجهولة تبقى للمطابقة اليدوية."""
         try:
-            before_balance = await self.get_player_balance(player_id) if getattr(settings, 'VERIFY_ICHANCY_TRANSFER', True) else None
             ok = await asyncio.to_thread(self._withdraw_money, player_id, amount, comment)
+            if isinstance(ok, dict) and ok.get('uncertain'):
+                return {'success': False, 'uncertain': True, 'message': ok.get('message')}
             if not ok:
                 return {'success': False, 'message': 'فشل السحب من حساب اللاعب (لم يؤكد الـ API العملية).'}
-            if getattr(settings, 'VERIFY_ICHANCY_TRANSFER', True):
-                verified, after_balance = await self._verify_transfer_balance(
-                    player_id, before_balance, amount, "withdraw"
-                )
-                if verified:
-                    return {'success': True, 'message': 'تم السحب وتحقق الرصيد بنجاح.', 'player_id': player_id, 'amount': amount, 'before_balance': before_balance, 'after_balance': after_balance}
-                return {'success': False, 'uncertain': True, 'message': f'أرسل API نتيجة نجاح، لكن لم يتم تأكيد انخفاض رصيد اللاعب بعد التحقق. قبل={before_balance}'}
-            return {'success': True, 'message': 'تم السحب من حساب اللاعب بنجاح.', 'player_id': player_id, 'amount': amount}
+            return {'success': True, 'message': 'تم السحب حسب رد iChancy الرسمي.', 'player_id': player_id, 'amount': amount}
         except Exception as e:
             logger.error(f"withdraw_from_player exception: {e}")
-            return {'success': False, 'message': str(e)}
+            return {'success': False, 'uncertain': True, 'message': f'تعذر تأكيد نتيجة السحب: {type(e).__name__}'}
 
 
 ichancy_api_client = IChancyClient()

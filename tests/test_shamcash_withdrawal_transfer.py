@@ -209,6 +209,8 @@ class FakeRepositoryCursor:
         self.queries.append((query, params))
 
     def fetchone(self):
+        if isinstance(self.tx, list):
+            return self.tx.pop(0)
         return self.tx
 
     def close(self):
@@ -219,12 +221,43 @@ class FakeRepositoryConnection:
     def __init__(self, cursor):
         self._cursor = cursor
         self.rolled_back = False
+        self.committed = False
 
     def cursor(self):
         return self._cursor
 
     def rollback(self):
         self.rolled_back = True
+
+    def commit(self):
+        self.committed = True
+
+
+class ShamCashWithdrawalRepositoryCreationTests(unittest.TestCase):
+    def test_create_withdrawal_passes_idempotency_uuid_as_castable_text(self):
+        from database import repository
+
+        cursor = FakeRepositoryCursor([(5000,), None, (4500,), (71,)])
+        connection = FakeRepositoryConnection(cursor)
+        with patch.object(repository.DatabaseManager, "get_connection", return_value=connection), \
+                patch.object(repository.DatabaseManager, "put_connection"):
+            result = repository.create_withdraw_transaction_atomic(
+                telegram_id="123",
+                amount=500,
+                payment_method="sham_syp",
+                transfer_number="Code: JUDE-W-TEST | Recipient: recipient-account",
+                withdraw_recipient="recipient-account",
+                withdraw_net_amount=450,
+                withdraw_currency="SYP",
+            )
+
+        self.assertTrue(result["success"])
+        self.assertTrue(connection.committed)
+        insert_query, insert_params = cursor.queries[-1]
+        self.assertIn("%s::uuid", insert_query)
+        idempotency_key = insert_params[-2]
+        self.assertIsInstance(idempotency_key, str)
+        self.assertEqual(str(uuid.UUID(idempotency_key)), idempotency_key)
 
 
 class ShamCashWithdrawalRefundGuardTests(unittest.TestCase):

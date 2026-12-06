@@ -796,13 +796,13 @@ def create_withdraw_transaction_atomic(
                 withdraw_recipient, withdraw_net_amount, withdraw_currency,
                 withdraw_idempotency_key, withdraw_transfer_state
             )
-            VALUES (%s, 'withdraw_bot', %s, %s, %s, 'pending', %s, %s, %s, %s, %s)
+            VALUES (%s, 'withdraw_bot', %s, %s, %s, 'pending', %s, %s, %s, %s::uuid, %s)
             RETURNING id
             """,
             (
                 tid, payment_method, amount_int, transfer_number,
                 payout_recipient, payout_amount, payout_currency,
-                uuid.uuid4() if is_shamcash else None,
+                str(uuid.uuid4()) if is_shamcash else None,
                 'ready' if is_shamcash else 'not_applicable',
             )
         )

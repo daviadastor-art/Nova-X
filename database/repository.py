@@ -1014,6 +1014,54 @@ def manually_confirm_uncertain_shamcash_withdraw(tx_id, reviewed_by):
             DatabaseManager.put_connection(conn)
 
 
+def manually_approve_shamcash_withdraw_atomic(tx_id, reviewed_by):
+    """Approve a Sham Cash withdrawal only after an admin has paid it manually."""
+    conn = None
+    cursor = None
+    try:
+        conn = DatabaseManager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
+        tx = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not tx or tx.get('type') != 'withdraw_bot' or tx.get('status') != 'pending':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_pending'}
+        if str(tx.get('payment_method') or '').lower() not in {'sham_syp', 'sham_usd'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'wrong_method'}
+        state = str(tx.get('withdraw_transfer_state') or 'not_applicable').lower()
+        if state not in {'ready', 'failed', 'not_applicable'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'transfer_state_blocks_manual_approval'}
+        cursor.execute(
+            """UPDATE transactions
+               SET status = 'approved', reviewed_by = %s, reviewed_at = CURRENT_TIMESTAMP,
+                   withdraw_transfer_state = 'manual_confirmed',
+                   withdraw_transfer_message = 'Admin confirmed manual Sham Cash transfer',
+                   withdraw_transfer_updated_at = CURRENT_TIMESTAMP
+               WHERE id = %s AND status = 'pending'
+                 AND COALESCE(withdraw_transfer_state, 'not_applicable') = %s
+               RETURNING *""",
+            (str(reviewed_by), int(tx_id), state),
+        )
+        approved = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not approved:
+            conn.rollback()
+            return {'success': False, 'reason': 'state_changed'}
+        conn.commit()
+        return {'success': True, 'transaction': approved}
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        logger.error("manually_approve_shamcash_withdraw_atomic failed for tx %s: %s", tx_id, type(exc).__name__)
+        return {'success': False, 'reason': 'database_error'}
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            DatabaseManager.put_connection(conn)
+
+
 def reject_withdraw_transaction_atomic(tx_id, reviewed_by, reason):
     """Reject and refund once, refusing while an external payout may have landed."""
     conn = None

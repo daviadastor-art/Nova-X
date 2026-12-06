@@ -1502,6 +1502,66 @@ async def manual_confirm_uncertain_withdraw_callback(callback: CallbackQuery):
     await safe_answer_callback(callback, "تم تسجيل التأكيد اليدوي.")
 
 
+@router.callback_query(F.data.startswith("manual_approve_withdraw_"))
+async def manual_approve_shamcash_withdraw_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    try:
+        tx_id = int(callback.data.rsplit("_", 1)[1])
+    except (ValueError, IndexError):
+        await safe_answer_callback(callback, "رقم الطلب غير صحيح.", show_alert=True)
+        return
+
+    result = await asyncio.to_thread(
+        repo.manually_approve_shamcash_withdraw_atomic, tx_id, callback.from_user.id
+    )
+    if not result.get('success'):
+        reasons = {
+            'not_pending': "⚠️ الطلب غير معلّق أو تمت مراجعته مسبقاً.",
+            'wrong_method': "⚠️ زر التأكيد اليدوي مخصص لسحوبات Sham Cash.",
+            'transfer_state_blocks_manual_approval': (
+                "⚠️ لا يمكن تسجيل التحويل اليدوي أثناء اتصال API أو عند غموض النتيجة؛ "
+                "تحقق من حالة الطلب أولاً."
+            ),
+        }
+        await safe_answer_callback(
+            callback,
+            reasons.get(result.get('reason'), "⚠️ تعذّر تسجيل التحويل اليدوي بأمان."),
+            show_alert=True,
+        )
+        return
+
+    tx = result['transaction']
+    if 'WheelCommission=' in str(tx.get('transfer_number') or ''):
+        await asyncio.to_thread(repo.consume_user_wheel_withdraw_commission, tx.get('user_telegram_id'))
+    original_text = getattr(callback.message, 'html_text', None) or getattr(callback.message, 'text', None) or ''
+    amount_label = _shamcash_withdraw_amount_label(tx)
+    await safe_edit_status_message(
+        callback.message,
+        append_final_status(original_text, "✅ <b>تم تسجيل التحويل اليدوي من المشرف.</b>"),
+        parse_mode="HTML",
+    )
+    await _send_with_retry(
+        notify_user_about_transaction(
+            callback.bot,
+            tx,
+            "✅ <b>تم تنفيذ طلب السحب يدوياً عبر Sham Cash</b>\n\n"
+            f"• رقم الطلب: <code>#{tx_id}</code>\n"
+            f"• المبلغ: <code>{amount_label}</code>",
+        ),
+        label="notify_user(manual shamcash withdrawal)",
+    )
+    await send_log_message(
+        callback.bot,
+        "✅ <b>تأكيد تحويل Sham Cash يدوي</b>\n\n"
+        f"📍 الطلب: <code>#{tx_id}</code>\n"
+        f"🧑‍💼 المشرف: <code>{callback.from_user.id}</code>\n"
+        f"📲 المستلم: <code>{html.escape(str(tx.get('withdraw_recipient') or ''))}</code>\n"
+        f"🪙 الصافي: <code>{amount_label}</code>",
+    )
+    await safe_answer_callback(callback, "تم تسجيل التحويل اليدوي.")
+
+
 @router.callback_query(F.data.startswith("approve_withdraw_"))
 async def approve_withdraw_callback(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
@@ -1517,7 +1577,7 @@ async def approve_withdraw_callback(callback: CallbackQuery):
     ):
         await safe_answer_callback(
             callback,
-            "استخدم زر «موافق وتحويل» لطلب Sham Cash؛ لا يمكن اعتماد التحويل دون استدعاء API.",
+            "استخدم «موافق وتحويل» للتحويل الآلي أو «تم التحويل» بعد تنفيذ التحويل اليدوي لطلب Sham Cash.",
             show_alert=True,
         )
         return

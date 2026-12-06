@@ -2678,19 +2678,20 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
         net_new = int(net_value_num)
         copy_wd_label = f"🗒️ نسخ {format_new(net_new)} ل.س جديدة"
         copy_wd_data = f"copy_amt_{net_new}"
-    transfer_buttons = (
-        [
-            premium_button(text="✔️ موافق وتحويل", callback_data=f"transfer_withdraw_{tx_id}"),
-            premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}"),
+    if gateway in {'sham_syp', 'sham_usd'}:
+        decision_rows = [
+            [
+                premium_button(text="✔️ موافق وتحويل", callback_data=f"transfer_withdraw_{tx_id}"),
+                premium_button(text="✅ تم التحويل", callback_data=f"manual_approve_withdraw_{tx_id}"),
+            ],
+            [premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}")],
         ]
-        if gateway in {'sham_syp', 'sham_usd'}
-        else [
+    else:
+        decision_rows = [[
             premium_button(text="✔️ تم التحويل", callback_data=f"approve_withdraw_{tx_id}"),
             premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}"),
-        ]
-    )
-    admin_keyboard = InlineKeyboardMarkup(inline_keyboard=[
-        transfer_buttons,
+        ]]
+    admin_keyboard = InlineKeyboardMarkup(inline_keyboard=decision_rows + [
         [premium_button(text="🧑‍💼 تفاصيل المستخدم", callback_data=f"user_details_{telegram_id}")],
         [premium_button(text=copy_wd_label, callback_data=copy_wd_data)]
     ])

@@ -282,6 +282,87 @@ class ShamCashWithdrawalRefundGuardTests(unittest.TestCase):
                 self.assertEqual(len(cursor.queries), 1)
 
 
+class ShamCashManualApprovalTests(unittest.TestCase):
+    def test_admin_manual_approval_marks_pending_shamcash_as_paid(self):
+        from database import repository
+
+        original = {
+            "type": "withdraw_bot",
+            "payment_method": "sham_syp",
+            "status": "pending",
+            "withdraw_transfer_state": "ready",
+        }
+        approved = {**original, "status": "approved", "withdraw_transfer_state": "manual_confirmed"}
+        cursor = FakeRepositoryCursor([original, approved])
+        connection = FakeRepositoryConnection(cursor)
+        with patch.object(repository.DatabaseManager, "get_connection", return_value=connection), \
+                patch.object(repository.DatabaseManager, "put_connection"):
+            result = repository.manually_approve_shamcash_withdraw_atomic(71, 99)
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["transaction"]["status"], "approved")
+        self.assertEqual(result["transaction"]["withdraw_transfer_state"], "manual_confirmed")
+        self.assertTrue(connection.committed)
+        self.assertEqual(len(cursor.queries), 2)
+
+    def test_manual_approval_is_blocked_during_or_after_ambiguous_api_transfer(self):
+        from database import repository
+
+        for transfer_state in ("processing", "uncertain", "succeeded", "manual_confirmed"):
+            with self.subTest(transfer_state=transfer_state):
+                cursor = FakeRepositoryCursor({
+                    "type": "withdraw_bot",
+                    "payment_method": "sham_usd",
+                    "status": "pending",
+                    "withdraw_transfer_state": transfer_state,
+                })
+                connection = FakeRepositoryConnection(cursor)
+                with patch.object(repository.DatabaseManager, "get_connection", return_value=connection), \
+                        patch.object(repository.DatabaseManager, "put_connection"):
+                    result = repository.manually_approve_shamcash_withdraw_atomic(72, 99)
+
+                self.assertFalse(result["success"])
+                self.assertEqual(result["reason"], "transfer_state_blocks_manual_approval")
+                self.assertTrue(connection.rolled_back)
+                self.assertEqual(len(cursor.queries), 1)
+
+
+class ShamCashManualApprovalCallbackTests(unittest.TestCase):
+    def test_manual_approval_callback_never_calls_provider_api(self):
+        tx = {
+            "type": "withdraw_bot",
+            "payment_method": "sham_syp",
+            "status": "approved",
+            "withdraw_transfer_state": "manual_confirmed",
+            "withdraw_recipient": "recipient-account",
+            "withdraw_net_amount": 450,
+            "withdraw_currency": "SYP",
+            "user_telegram_id": "123",
+            "transfer_number": "Code: JUDE-W-TEST | Recipient: recipient-account",
+        }
+        callback = SimpleNamespace(
+            data="manual_approve_withdraw_71",
+            from_user=SimpleNamespace(id=99),
+            message=SimpleNamespace(text="Original request", html_text="Original request"),
+            bot=object(),
+        )
+
+        with patch.object(admin, "ensure_admin_callback", new_callable=AsyncMock, return_value=True), \
+                patch.object(admin.repo, "manually_approve_shamcash_withdraw_atomic", return_value={
+                    "success": True,
+                    "transaction": tx,
+                }), \
+                patch.object(admin, "safe_edit_status_message", new_callable=AsyncMock) as edit_status, \
+                patch.object(admin, "notify_user_about_transaction", new_callable=AsyncMock), \
+                patch.object(admin, "send_log_message", new_callable=AsyncMock), \
+                patch.object(admin, "safe_answer_callback", new_callable=AsyncMock), \
+                patch.object(admin, "transfer_shamcash") as transfer_api:
+            asyncio.run(admin.manual_approve_shamcash_withdraw_callback(callback))
+
+        transfer_api.assert_not_called()
+        self.assertIn("التحويل اليدوي", edit_status.await_args.args[1])
+
+
 class ShamCashWithdrawalConfirmationTests(unittest.TestCase):
     def test_confirmation_reads_and_persists_net_amount_and_currency(self):
         state_data = {
@@ -311,6 +392,7 @@ class ShamCashWithdrawalConfirmationTests(unittest.TestCase):
             "tx_id": 7,
             "old_balance": 5000,
         })
+        notify_admins = AsyncMock()
 
         with patch.object(menu.repo, "service_gate_status", return_value=(True, "")), \
                 patch.object(menu.repo, "get_user", return_value={"player_id": None, "ichancy_username": None}), \
@@ -318,7 +400,7 @@ class ShamCashWithdrawalConfirmationTests(unittest.TestCase):
                 patch.object(menu, "safe_delete_message", new_callable=AsyncMock), \
                 patch.object(menu, "safe_answer_callback", new_callable=AsyncMock), \
                 patch.object(menu, "send_log_message", new_callable=AsyncMock), \
-                patch.object(menu, "notify_admins", new_callable=AsyncMock), \
+                patch.object(menu, "notify_admins", new=notify_admins), \
                 patch.object(menu, "format_withdraw_admin_message", return_value="withdrawal"), \
                 patch.object(menu, "_fmt_syp_dual", side_effect=lambda amount: str(amount)), \
                 patch.object(menu, "get_user_menu_keyboard", return_value=None), \
@@ -328,6 +410,11 @@ class ShamCashWithdrawalConfirmationTests(unittest.TestCase):
         create_withdraw.assert_called_once()
         self.assertEqual(create_withdraw.call_args.kwargs["withdraw_net_amount"], 900.0)
         self.assertEqual(create_withdraw.call_args.kwargs["withdraw_currency"], "SYP")
+        keyboard = notify_admins.call_args.kwargs["reply_markup"]
+        callback_data = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+        self.assertIn("transfer_withdraw_7", callback_data)
+        self.assertIn("manual_approve_withdraw_7", callback_data)
+        self.assertIn("reject_withdraw_7", callback_data)
 
     def test_confirmation_rejects_missing_shamcash_payout_data(self):
         state_data = {

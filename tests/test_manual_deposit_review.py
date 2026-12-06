@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import database.repository as repo
+from integrations.syriatel_cash import friendly_verification_reason
 from telegram_bot.button_editor import button_key
 from telegram_bot.handlers import admin, menu
 
@@ -15,6 +16,27 @@ class DepositReviewDeliveryTests(unittest.IsolatedAsyncioTestCase):
 
         get_user.assert_called_once_with('12345')
         self.assertEqual(result, expected)
+
+    def test_provider_errors_are_explained_without_exposing_http_codes(self):
+        not_found = friendly_verification_reason({'reason': 'api_http_error', 'http_status': 404})
+        already_done = friendly_verification_reason({'reason': 'api_http_error', 'http_status': 409})
+        invalid_ref = friendly_verification_reason({'reason': 'invalid_transaction_number'})
+        api_failure = friendly_verification_reason({'reason': 'api_http_error', 'http_status': 503})
+
+        self.assertIn('لم يتم العثور على المعاملة', not_found)
+        self.assertIn('منفذة أو مسجلة سابقاً', already_done)
+        self.assertIn('رقم المعاملة غير صحيح', invalid_ref)
+        self.assertIn('خلل مؤقت في خدمة API Syria', api_failure)
+        self.assertNotIn('404', not_found)
+        self.assertNotIn('503', api_failure)
+
+    def test_user_notice_omits_admin_recheck_button_explanation(self):
+        text = menu._user_auto_verification_note({'reason': 'api_http_error', 'http_status': 404})
+
+        self.assertIn('لم يتم العثور على المعاملة', text)
+        self.assertIn('طلبك قيد المراجعة اليدوية', text)
+        self.assertNotIn('إعادة التحقق', text)
+        self.assertNotIn('404', text)
 
     def test_shamcash_environment_group_overrides_stale_database_channel(self):
         with (
@@ -109,7 +131,8 @@ class ManualDepositRecheckTests(unittest.IsolatedAsyncioTestCase):
         verify.assert_awaited_once()
         set_ref.assert_not_called()
         rendered = callback.message.answer.await_args.args[0]
-        self.assertIn('HTTP 503', rendered)
+        self.assertIn('خلل مؤقت في خدمة API Syria', rendered)
+        self.assertNotIn('HTTP 503', rendered)
         self.assertIn('بقي الطلب معلّقاً', rendered)
 
     async def test_successful_recheck_saves_external_reference_but_does_not_approve(self):
@@ -125,7 +148,7 @@ class ManualDepositRecheckTests(unittest.IsolatedAsyncioTestCase):
         callback = self.callback()
         _, set_ref = await self.invoke(callback, {'ok': False, 'reason': 'not_found'})
         set_ref.assert_not_called()
-        self.assertIn('لم تظهر الحوالة', callback.message.answer.await_args.args[0])
+        self.assertIn('لم يتم العثور على المعاملة', callback.message.answer.await_args.args[0])
 
     async def test_duplicate_external_reference_is_saved_and_flagged(self):
         callback = self.callback()

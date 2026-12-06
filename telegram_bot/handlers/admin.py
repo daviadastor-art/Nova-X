@@ -17,7 +17,11 @@ from config.currency import format_new
 import database.repository as repo
 from ichancy_api.client import ichancy_api_client
 from database.connection import DatabaseManager
-from integrations.syriatel_cash import verify_incoming_deposit, verify_shamcash_deposit
+from integrations.syriatel_cash import (
+    verify_incoming_deposit,
+    verify_shamcash_deposit,
+    friendly_verification_reason,
+)
 from integrations import oxapay
 from telegram_bot.middlewares.terms_check import invalidate_user_status_cache
 from telegram_bot.backup import run_backup_and_send
@@ -1151,22 +1155,7 @@ async def recheck_deposit_callback(callback: CallbackQuery):
         )
         return
 
-    reason = str(result.get('reason') or 'unknown')
-    http_status = result.get('http_status')
-    if reason == 'network_error':
-        reason_text = 'تعذر الاتصال بمزوّد التحقق'
-    elif reason == 'api_http_error':
-        reason_text = f"خطأ HTTP {int(http_status)}" if str(http_status or '').isdigit() else 'خطأ HTTP من المزوّد'
-    elif reason == 'not_found':
-        reason_text = 'لم تظهر الحوالة في سجل المزوّد بعد'
-    elif reason == 'amount_mismatch':
-        reason_text = 'المبلغ المسجل لدى المزوّد لا يطابق الطلب'
-    elif reason == 'currency_mismatch':
-        reason_text = 'العملة المسجلة لدى المزوّد لا تطابق الطلب'
-    elif reason == 'outside_time_window':
-        reason_text = 'تاريخ الحوالة خارج فترة الطلب المسموحة'
-    else:
-        reason_text = html.escape(reason[:100])
+    reason_text = friendly_verification_reason(result)
     await callback.message.answer(
         f"⚠️ <b>إعادة التحقق لم تؤكد الحوالة للطلب #{tx_id} عبر {provider_label}.</b>\n"
         f"النتيجة: <code>{reason_text}</code>\nبقي الطلب معلّقاً ولم يتغير الرصيد. يمكن مراجعة الإيصال واتخاذ قرار يدوي.",

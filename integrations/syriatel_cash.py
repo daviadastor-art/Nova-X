@@ -94,6 +94,67 @@ def _api_configured():
     return token, account
 
 
+def friendly_verification_reason(result):
+    """Map API/provider failures to safe Arabic explanations; never expose raw HTTP errors."""
+    result = result if isinstance(result, dict) else {}
+    reason = str(result.get("reason") or "unknown").strip()
+    normalized = reason.lower().replace("-", "_").replace(" ", "_")
+    provider_reason = str(result.get("provider_reason") or "").strip().lower()
+    try:
+        status = int(result.get("http_status") or 0)
+    except (TypeError, ValueError):
+        status = 0
+
+    if reason == "api_http_error":
+        hint = provider_reason.replace("-", "_").replace(" ", "_")
+        if status == 404:
+            if any(word in hint for word in ("endpoint", "route", "resource", "path")):
+                return "واجهة التحقق المطلوبة غير موجودة لدى API Syria؛ يلزم مراجعة إعدادات التكامل."
+            return "لم يتم العثور على المعاملة في سجل API Syria."
+        if status in (400, 422):
+            return "رقم المعاملة أو بيانات الاستعلام غير صحيحة."
+        if status in (401, 403):
+            return "تعذّر التحقق بسبب صلاحية أو إعداد اتصال API Syria؛ يحتاج الأمر مراجعة الإعدادات."
+        if status == 409:
+            return "المعاملة منفذة أو مسجلة سابقاً لدى المزوّد."
+        if status == 429:
+            return "خدمة API Syria مشغولة حالياً؛ أعد المحاولة بعد قليل."
+        if status >= 500:
+            return "حدث خلل مؤقت في خدمة API Syria."
+        return "تعذّر إكمال الاستعلام من خدمة API Syria."
+
+    aliases = {
+        "not_found": "لم يتم العثور على المعاملة في سجل المزوّد.",
+        "transaction_not_found": "لم يتم العثور على المعاملة في سجل المزوّد.",
+        "invalid_transaction_number": "رقم المعاملة غير صحيح؛ راجع الرقم الموجود في الإيصال.",
+        "invalid_reference": "مرجع المعاملة غير صحيح؛ راجع بيانات الإيصال.",
+        "reference_required": "رقم المعاملة أو مرجع الإيصال غير متوفر.",
+        "amount_mismatch": "المبلغ المسجل لدى المزوّد لا يطابق مبلغ الطلب.",
+        "currency_mismatch": "العملة المسجلة لدى المزوّد لا تطابق عملة الطلب.",
+        "outside_time_window": "تاريخ المعاملة خارج فترة البحث المعتمدة.",
+        "account_required": "عنوان أو حساب الاستلام غير مضبوط في إعدادات المزوّد.",
+        "not_configured": "خدمة التحقق أو بيانات API Syria غير مهيأة.",
+        "network_error": "تعذّر الاتصال بخدمة API Syria؛ حاول مرة أخرى لاحقاً.",
+        "invalid_response": "أرسل API Syria استجابة غير مفهومة؛ يلزم فحص الخدمة.",
+        "api_error": "حدث خطأ في خدمة API Syria.",
+        "unknown": "تعذّر تحديد سبب فشل التحقق؛ يلزم مراجعة الطلب يدوياً.",
+    }
+    if normalized in aliases:
+        return aliases[normalized]
+    if normalized.isdigit():
+        return friendly_verification_reason({"reason": "api_http_error", "http_status": int(normalized)})
+    searchable = f"{normalized} {provider_reason}"
+    if any(word in searchable for word in ("already_processed", "already_paid", "duplicate", "executed", "completed", "منفذ", "منفذة", "منفذه", "سبق")):
+        return "المعاملة منفذة أو مسجلة سابقاً لدى المزوّد."
+    if any(word in searchable for word in ("not_found", "notfound", "does_not_exist", "غير_موجود", "لا_يوجد")):
+        return "لم يتم العثور على المعاملة في سجل المزوّد."
+    if any(word in searchable for word in ("invalid", "incorrect", "wrong", "خاطئ", "خاطئة", "غير_صحيح")):
+        return "رقم المعاملة أو بيانات الاستعلام غير صحيحة."
+    if any(word in searchable for word in ("api", "server", "internal", "exception")):
+        return "حدث خطأ في خدمة API Syria؛ يلزم مراجعة الخدمة أو إعداداتها."
+    return "تعذّر تأكيد الحوالة آلياً؛ بقي الطلب بانتظار المراجعة اليدوية."
+
+
 def _transaction_amount(tx):
     return _parse_amount(tx.get("amount") if tx.get("amount") is not None else tx.get("net"))
 
@@ -154,7 +215,18 @@ async def _request(params):
                 return {"ok": False, "reason": "invalid_response", "http_status": status}
             if status >= 400:
                 # Do not expose API key or full response to the user/logs.
-                return {"ok": False, "reason": "api_http_error", "http_status": status}
+                provider_reason = ""
+                for key in ("code", "error", "message"):
+                    candidate = data.get(key)
+                    if isinstance(candidate, (str, int, float)) and str(candidate).strip():
+                        provider_reason = str(candidate).strip()[:100]
+                        break
+                return {
+                    "ok": False,
+                    "reason": "api_http_error",
+                    "http_status": status,
+                    "provider_reason": provider_reason,
+                }
             if data.get("success") is not True:
                 return {
                     "ok": False,

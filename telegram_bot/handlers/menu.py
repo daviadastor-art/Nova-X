@@ -16,7 +16,11 @@ from config.currency import format_new, require_new_integer
 import database.repository as repo
 from database.connection import DatabaseManager
 from ichancy_api.client import ichancy_api_client
-from integrations.syriatel_cash import verify_incoming_deposit, verify_shamcash_deposit
+from integrations.syriatel_cash import (
+    verify_incoming_deposit,
+    verify_shamcash_deposit,
+    friendly_verification_reason,
+)
 from integrations import oxapay
 from telegram_bot.keyboards.inline import (
     get_main_menu_keyboard,
@@ -583,6 +587,11 @@ def format_deposit_admin_message(tx_id, telegram_id, username, amount, currency,
 async def _get_deposit_review_user_record(telegram_id):
     """Fetch the user row before indexing it; asyncio.to_thread returns a coroutine."""
     return await asyncio.to_thread(repo.get_user, telegram_id) or {}
+
+
+def _user_auto_verification_note(result):
+    reason_text = friendly_verification_reason(result)
+    return f"تعذّر التحقق آلياً: {reason_text} طلبك قيد المراجعة اليدوية."
 
 
 def format_withdraw_admin_message(tx_id, telegram_id, username, entered_syp, gateway, recipient, gross_label, commission_label, net_label, user_balance_before, player_id=None, ichancy_username=None):
@@ -2143,6 +2152,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
         # ✔️ تحقق تلقائي لإيداعات Syriatel Cash وShamCash عبر API عند توفر الإثبات النصي
         auto_verified = False
         auto_verify_note = ""
+        user_auto_verify_note = ""
         auto_provider = None
         auto_mode = 'off'
         auto_channel_sender = None
@@ -2185,6 +2195,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
                         if external_ref:
                             await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
                         auto_verify_note = "🚧 رقم العملية موجود سابقاً، تم تحويل الطلب للمراجعة اليدوية."
+                        user_auto_verify_note = "تعذّر اعتماد الحوالة آلياً؛ طلبك قيد المراجعة اليدوية."
                     elif auto_mode == 'auto_approve':
                         approved = await auto_approve_cash_deposit(
                             callback.bot, tx_id, external_ref=external_ref,
@@ -2195,27 +2206,19 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
                             auto_verified = True
                         else:
                             auto_verify_note = f"🚧 تحقق API نجح لكن تعذر القبول التلقائي ({approved.get('reason')}). تم تحويل الطلب للمراجعة اليدوية."
+                            user_auto_verify_note = "تم العثور على الحوالة، لكن تعذّر اعتمادها آلياً؛ طلبك قيد المراجعة اليدوية."
                     else:
                         await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
                         auto_verify_note = f"✔️ تم التحقق من الحوالة عبر API. رقم العملية: {external_ref}. بانتظار قبول المشرف."
+                        user_auto_verify_note = "تم التحقق من الحوالة، وطلبك بانتظار مراجعة المشرف."
                 else:
                     manual_recheck_required = True
-                    reason = str(verify.get('reason') or 'unknown')
-                    http_status = verify.get('http_status')
-                    if reason == 'network_error':
-                        reason_text = 'تعذر الاتصال بمزوّد التحقق'
-                    elif reason == 'api_http_error':
-                        reason_text = f"خطأ HTTP {int(http_status)}" if str(http_status or '').isdigit() else 'خطأ HTTP من مزوّد التحقق'
-                    elif reason == 'not_found':
-                        reason_text = 'لم تظهر الحوالة في سجل المزوّد بعد'
-                    elif reason == 'not_configured':
-                        reason_text = 'خدمة التحقق غير مهيأة'
-                    else:
-                        reason_text = html.escape(reason[:100])
+                    reason_text = friendly_verification_reason(verify)
                     auto_verify_note = (
                         f"⚠️ <b>تعذر التحقق الآلي عبر {html.escape(auto_provider)}:</b> "
                         f"<code>{reason_text}</code>. أُرسل الطلب للمراجعة اليدوية؛ زر «إعادة التحقق» يعيد الاستعلام فقط ولا يضيف رصيداً."
                     )
+                    user_auto_verify_note = _user_auto_verification_note(verify)
             except Exception as e:
                 logger.error(f"{auto_provider} auto verify flow failed: {e}", exc_info=True)
                 manual_recheck_required = True
@@ -2223,6 +2226,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
                     f"⚠️ <b>تعذر التحقق الآلي عبر {html.escape(auto_provider)} مؤقتاً.</b> "
                     "أُرسل الطلب للمراجعة اليدوية؛ زر «إعادة التحقق» يعيد الاستعلام فقط ولا يضيف رصيداً."
                 )
+                user_auto_verify_note = "تعذّر التحقق مؤقتاً؛ طلبك قيد المراجعة اليدوية."
 
         _, _syriatel_channel = get_syriatel_auto_config()
         _, _shamcash_channel = get_shamcash_auto_config()
@@ -2263,7 +2267,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             f"📍 <b>رقم الطلب:</b><code>#{tx_id}</code>\n"
             f"🪙 <b>المبلغ المطلوب تعبئته:</b><code>{amount:,} {'ل.س' if currency == 'syp' else 'USD'}</code>\n"
             f"💹 <b>الرصيد المكافئ:</b>{_fmt_syp_dual(amount_to_save_syp)}\n\n"
-            f"{('\n' + auto_verify_note + '\n') if auto_verify_note else ''}"
+            f"{('\n' + user_auto_verify_note + '\n') if user_auto_verify_note else ''}"
             "ستصلك رسالة عند تحديث حالة الطلب."
         )
 

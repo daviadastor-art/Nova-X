@@ -135,6 +135,13 @@ async def _send_deposit_review_alert(bot, target_chat, text, keyboard, photo_id=
             logger.warning("Failed to send fallback deposit review to admin %s: %s", admin_id, admin_error)
 
 
+def get_deposit_review_target(gateway, provider_review_channel=None):
+    """Wish Money proofs go only to its dedicated review group (or admin fallback)."""
+    if str(gateway or '').strip().lower() == 'wish_usd':
+        return settings.WISH_MONEY_REVIEW_GROUP_ID or None
+    return provider_review_channel or settings.DEPOSIT_GROUP_ID or None
+
+
 async def notify_admins(bot, text, reply_markup=None, parse_mode="HTML"):
     for admin_id in get_admin_target_chat_ids():
         try:
@@ -564,6 +571,8 @@ async def start_gift_flow(target_message, user_id, state: FSMContext, edit=False
 
 def format_deposit_admin_message(tx_id, telegram_id, username, amount, currency, gateway, transfer_number, amount_syp, user_balance, player_id=None, ichancy_username=None):
     username_text = f"@{username}" if username else "بدون معرف"
+    gateway_labels = {'wish_usd': 'Wish Money (USD)'}
+    gateway_name = gateway_labels.get(gateway, gateway.upper())
     msg = (
         "📨 <b>طلب إيداع جديد</b>\n\n"
         f"🔖 <b>رقم الطلب:</b> <code>#{tx_id}</code>\n"
@@ -577,7 +586,7 @@ def format_deposit_admin_message(tx_id, telegram_id, username, amount, currency,
     msg += (
         f"🪙 <b>المبلغ الأصلي:</b> <code>{amount:,} {currency}</code>\n"
         f"💹 <b>المكافئ بالليرة:</b> {_fmt_syp_dual(amount_syp)}\n"
-        f"💳 <b>الوسيلة:</b> <code>{gateway.upper()}</code>\n"
+        f"💳 <b>الوسيلة:</b> <code>{gateway_name}</code>\n"
         f"🔢 <b>الإثبات:</b> <code>{transfer_number}</code>\n"
         f"🔷 <b>رصيد المستخدم الحالي:</b> {_fmt_syp_dual(user_balance)}"
     )
@@ -1757,13 +1766,21 @@ async def process_deposit_currency(callback: CallbackQuery, state: FSMContext):
         ])
         await callback.message.edit_text("🇸🇾 <b>إيداع بالليرة السورية الجديدة</b>\n\nاختار وسيلة الإيداع المناسبة:", reply_markup=keyboard, parse_mode="HTML")
     else:
-        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        usd_rows = [
             [premium_button(text="📲 Sham Cash (USD)", callback_data="dep_gate_sham_usd")],
+        ]
+        if await asyncio.to_thread(repo.get_wish_money_enabled):
+            usd_rows.append([premium_button(
+                text="💸 Wish Money (USD)", callback_data="dep_gate_wish_usd",
+                icon_custom_emoji_id="5427118703835625983",
+            )])
+        usd_rows.extend([
             [premium_button(text="🪙 USDT - Polygon", callback_data="dep_gate_usdt_polygon")],
             [premium_button(text="🪙 USDT - TRC20", callback_data="dep_gate_usdt_trc")],
             [premium_button(text="🪙 USDT - BEP20", callback_data="dep_gate_usdt_bep")],
             [premium_button(text="↩️ عودة", callback_data="deposit_bot")]
         ])
+        keyboard = InlineKeyboardMarkup(inline_keyboard=usd_rows)
         await callback.message.edit_text("🇺🇸 <b>إيداع بالدولار الأمريكي</b>\n\nاختار وسيلة الإيداع المناسبة:", reply_markup=keyboard, parse_mode="HTML")
 
     await state.set_state(BotStates.selecting_deposit_gateway)
@@ -1775,6 +1792,9 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
     gateway = callback.data.replace("dep_gate_", "")
     if gateway == 'mtn':
         await callback.answer("⚠️ طريقة MTN Cash غير متاحة حالياً. اختر وسيلة دفع أخرى.", show_alert=True)
+        return
+    if gateway == 'wish_usd' and not await asyncio.to_thread(repo.get_wish_money_enabled):
+        await callback.answer("⚠️ الإيداع عبر Wish Money متوقف حالياً.", show_alert=True)
         return
     if gateway in ('usdt_polygon', 'usdt_trc', 'usdt_bep'):
         if not oxapay.is_configured():
@@ -1817,6 +1837,7 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
         'syriatel': f"🔹 <b>إيداع سيريتل كاش:</b>\n\nيرجى تحويل الرصيد إلى أحد الأرقام التالية:\n📲 <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {format_new(min_dep_syp)} ل.س جديدة",
         'sham_syp': f"📲 <b>إيداع شام كاش (ليرة):</b>\n\nيرجى تحويل الرصيد إلى:\n🔖 <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {format_new(min_dep_syp)} ل.س جديدة",
         'sham_usd': f"📲 <b>إيداع شام كاش (دولار):</b>\n\nيرجى تحويل الرصيد إلى:\n🔖 <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} دولار",
+        'wish_usd': f"💸 <b>إيداع Wish Money (دولار):</b>\n\nيرجى التحويل إلى العنوان التالي:\n🔖 <code>{address_for_html}</code>\n\nبعد التحويل، أرسل لقطة شاشة واضحة وكاملة للعملية. ستُراجع يدوياً قبل إضافة الرصيد.\n🚧 الحد الأدنى: {_get_min_deposit_usd()} دولار",
         'usdt_trc': f"🪙 <b>إيداع USDT (TRC-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT",
         'usdt_bep': f"🪙 <b>إيداع USDT (BEP-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT"
     }.get(gateway, "الرجاء التحويل إلى حسابات الإدارة.")
@@ -2023,7 +2044,8 @@ async def process_deposit_amount(message: Message, state: FSMContext):
             f"• سيتم إضافة {amount_in_syp:,} SYP لرصيدك\n"
             f"• الرصيد الجديد: {current_balance + amount_in_syp:,} ل.س جديدة\n"
             f"• يرجى التأكد من بيانات التحويل\n\n"
-            f"🔢 <b>الآن أرسل رقم العملية فقط:</b> أرقام فقط بدون صورة أو إيصال ↘️"
+            + ("📸 <b>الآن أرسل لقطة شاشة واضحة وكاملة للعملية:</b> يجب أن تظهر تفاصيل التحويل كاملة. ↘️"
+               if gateway == 'wish_usd' else "🔢 <b>الآن أرسل رقم العملية فقط:</b> أرقام فقط بدون صورة أو إيصال ↘️")
         )
 
         confirm_keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -2058,22 +2080,33 @@ async def process_deposit_amount(message: Message, state: FSMContext):
 # معالج الإثبات (معدل لاستخدام المبلغ المحسوب مسبقاً)
 @router.message(BotStates.entering_deposit_proof)
 async def process_deposit_proof(message: Message, state: FSMContext):
-    # أماناً ودقةً في التحقق الآلي: شحن رصيد البوت يعتمد على رقم العملية فقط.
-    # الصور والملفات والإيصالات لم تعد تُقبل في هذا المسار.
-    if not message.text or not message.text.strip().isdigit():
-        await message.reply(
-            "⛔ <b>رقم العملية مطلوب</b>\n\nأرسل الرقم فقط، من دون صورة أو إيصال أو نص إضافي.",
-            parse_mode="HTML",
-        )
-        return
-
-    username = message.from_user.username or message.from_user.first_name
-
     data = await state.get_data()
     currency = data.get('deposit_currency')
     gateway = data.get('deposit_gateway')
     amount = data.get('deposit_amount')
     amount_to_save_syp = data.get('deposit_amount_in_syp')  # 🌟 استخدام القيمة المحسوبة مسبقاً
+
+    if gateway == 'wish_usd':
+        if not message.photo:
+            await message.reply(
+                "⛔ <b>لقطة الشاشة مطلوبة</b>\n\nأرسل صورة واضحة وكاملة لإثبات عملية التحويل عبر Wish Money.",
+                parse_mode="HTML",
+            )
+            return
+        photo_id = message.photo[-1].file_id
+        transfer_number = "إثبات بصورة Wish Money"
+    else:
+        # الطرق الأخرى تستمر باعتماد رقم العملية النصي فقط.
+        if not message.text or not message.text.strip().isdigit():
+            await message.reply(
+                "⛔ <b>رقم العملية مطلوب</b>\n\nأرسل الرقم فقط، من دون صورة أو إيصال أو نص إضافي.",
+                parse_mode="HTML",
+            )
+            return
+        photo_id = None
+        transfer_number = message.text.strip()
+
+    username = message.from_user.username or message.from_user.first_name
 
     # إذا لم تكن موجودة (للتوافق) نعيد حسابها بسعر شراء الدولار من قاعدة البيانات
     if amount_to_save_syp is None:
@@ -2083,9 +2116,6 @@ async def process_deposit_proof(message: Message, state: FSMContext):
             amount_to_save_syp = Decimal(str(amount)) * usd_buy_rate
         else:
             amount_to_save_syp = amount
-
-    photo_id = None
-    transfer_number = message.text.strip()
 
     short_tx_code = "JUDE-D-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
@@ -2097,14 +2127,16 @@ async def process_deposit_proof(message: Message, state: FSMContext):
         username=username
     )
 
+    gateway_title = 'Wish Money (USD)' if gateway == 'wish_usd' else gateway.upper()
     confirm_text = (
-        "📋 <b>مراجعة طلب الإيداع</b>\n\nدقّق بالمبلغ ورقم العملية قبل إرسال الطلب للمراجعة:\n\n"
-        f"🗝️ <b>رمز المعاملة:</b><code>{short_tx_code}</code>\n"
-        f"💳 <b>بوابة الدفع:</b><code>{gateway.upper()}</code>\n"
-        f"🪙 <b>المبلغ المدخل:</b><code>{amount:,} {'ل.س' if currency == 'syp' else 'USD'}</code>\n"
-        f"💹 <b>الرصيد المكافئ للتعبئة:</b>{_fmt_syp_dual(amount_to_save_syp)}\n"
-        f"🔢 <b>الإثبات:</b> <code>{html.escape(str(transfer_number))}</code>\n\n"
-        "إذا كانت التفاصيل صحيحة، اضغط «تأكيد وإرسال الطلب» لإرسالها للمراجعة:"
+        ("📋 <b>مراجعة طلب الإيداع</b>\n\nدقّق بالمبلغ وصورة الإثبات قبل إرسال الطلب للمراجعة:\n\n"
+         if gateway == 'wish_usd' else "📋 <b>مراجعة طلب الإيداع</b>\n\nدقّق بالمبلغ ورقم العملية قبل إرسال الطلب للمراجعة:\n\n")
+        + f"🗝️ <b>رمز المعاملة:</b><code>{short_tx_code}</code>\n"
+        + f"💳 <b>بوابة الدفع:</b><code>{gateway_title}</code>\n"
+        + f"🪙 <b>المبلغ المدخل:</b><code>{amount:,} {'ل.س' if currency == 'syp' else 'USD'}</code>\n"
+        + f"💹 <b>الرصيد المكافئ للتعبئة:</b>{_fmt_syp_dual(amount_to_save_syp)}\n"
+        + (("📸 <b>الإثبات:</b> صورة مرفقة\n\n") if gateway == 'wish_usd' else f"🔢 <b>الإثبات:</b> <code>{html.escape(str(transfer_number))}</code>\n\n")
+        + "إذا كانت التفاصيل صحيحة، اضغط «تأكيد وإرسال الطلب» لإرسالها للمراجعة:"
     )
 
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -2150,6 +2182,14 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
         currency = data.get('deposit_currency')
         gateway = data.get('deposit_gateway')
         amount = data.get('deposit_amount')
+        if gateway == 'wish_usd' and not await asyncio.to_thread(repo.get_wish_money_enabled):
+            await callback.message.answer(
+                "⚠️ تم إيقاف الإيداع عبر Wish Money قبل إرسال الطلب. تواصل مع الإدارة.",
+                parse_mode="HTML",
+            )
+            await state.clear()
+            await safe_answer_callback(callback, "طريقة الدفع متوقفة حالياً.", show_alert=True)
+            return
         amount_to_save_syp = data.get('amount_to_save_syp')
         short_tx_code = data.get('short_tx_code')
         transfer_number = data.get('transfer_number')
@@ -2269,7 +2309,8 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             else _shamcash_channel if gateway in ('sham_syp', 'sham_usd')
             else None
         )
-        target_chat = provider_review_channel or settings.DEPOSIT_GROUP_ID or None
+        # Wish Money is manual-only and never falls through to an automated provider/general group.
+        target_chat = get_deposit_review_target(gateway, provider_review_channel)
 
         if auto_verify_note and auto_channel_sender:
             auto_notice_channel = _syriatel_channel if gateway == 'syriatel' else _shamcash_channel

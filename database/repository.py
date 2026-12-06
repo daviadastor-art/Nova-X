@@ -3242,6 +3242,7 @@ PAYMENT_ADDRESS_FALLBACKS = {
     'syriatel': lambda: __import__('config.settings', fromlist=['settings']).SYRIATEL_CASH_NUMBERS,
     'sham_syp': lambda: __import__('config.settings', fromlist=['settings']).SHAM_CASH_SYP_ADDRESS,
     'sham_usd': lambda: __import__('config.settings', fromlist=['settings']).SHAM_CASH_USD_ADDRESS,
+    'wish_usd': lambda: __import__('config.settings', fromlist=['settings']).WISH_MONEY_USD_ADDRESS,
     'usdt_trc': lambda: __import__('config.settings', fromlist=['settings']).USDT_TRC20_ADDRESS,
     'usdt_bep': lambda: __import__('config.settings', fromlist=['settings']).USDT_BEP20_ADDRESS,
 }
@@ -3375,6 +3376,7 @@ PAYMENT_METHOD_LABELS = {
     'syriatel': '🟢 سيريتل كاش',
     'sham_syp': '📱 شام كاش SYP',
     'sham_usd': '💵 شام كاش USD',
+    'wish_usd': '💸 Wish Money USD',
     'usdt_trc': '🪙 USDT TRC20',
     'usdt_bep': '🪙 USDT BEP20',
 }
@@ -3390,6 +3392,28 @@ def get_payment_address_fallback(payment_method):
         return getter() or ''
     except Exception:
         return ''
+
+
+def get_wish_money_enabled():
+    """Wish Money starts disabled and is controlled by an admin setting."""
+    try:
+        return bool((get_bot_settings() or {}).get('wish_money_enabled', False))
+    except Exception:
+        return False
+
+
+def set_wish_money_enabled(enabled):
+    """Toggle Wish Money; activation requires an address configured by an admin."""
+    enabled = bool(enabled)
+    if enabled and not str(get_payment_address('wish_usd') or '').strip():
+        return False
+    DatabaseManager.execute_query(
+        "UPDATE bot_settings SET wish_money_enabled = %s WHERE id = 1",
+        (enabled,),
+    )
+    if hasattr(DatabaseManager, 'invalidate_settings_cache'):
+        DatabaseManager.invalidate_settings_cache()
+    return True
 
 
 CASHIER_METHOD_COLUMNS = {

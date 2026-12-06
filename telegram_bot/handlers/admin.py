@@ -952,7 +952,8 @@ async def approve_dep_callback(callback: CallbackQuery):
     # حساب صافي مخاطرة البونص للأدمن: البونص ناقص ما يُسترد من عمولته لو سُحب.
     # (عمولة السحب تُسترد نسبةً فقط من البونص، فلا تغطّيه — راجع المنطق المالي.)
     try:
-        _wc = float(await asyncio.to_thread(repo.get_bot_settings).get('withdraw_commission') or 0)
+        risk_settings = await asyncio.to_thread(repo.get_bot_settings)
+        _wc = float((risk_settings or {}).get('withdraw_commission') or 0)
     except Exception:
         _wc = 0.0
     bonus_recovered_by_commission = int(bonus_amount * (_wc / 100.0)) if bonus_amount > 0 else 0
@@ -1961,10 +1962,31 @@ async def adm_payment_addresses_callback(callback: CallbackQuery, state: FSMCont
         if item['method'] in repo.PAYMENT_QR_METHODS:
             rows.append([premium_button(text=f"🖼️ صورة QR — {item['label']}", callback_data=f"adm_pay_qr_{item['method']}")])
 
+    wish_enabled = await asyncio.to_thread(repo.get_wish_money_enabled)
+    text += f"💸 <b>حالة Wish Money USD:</b> {'مفعّل' if wish_enabled else 'متوقف'}\n\n"
+    rows.append([premium_button(
+        text=("⏸️ إيقاف Wish Money" if wish_enabled else "▶️ تفعيل Wish Money"),
+        callback_data="adm_toggle_wish_money",
+    )])
     rows.append([premium_button(text="🔁 إعادة عنوان لقيمة Render", callback_data="adm_pay_reset_menu")])
     rows.append([premium_button(text="↩️ عودة للوحة الأدمن", callback_data="back_to_admin_main")])
     await safe_edit_text(callback.message, text, reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode="HTML")
     await safe_answer_callback(callback)
+
+
+@router.callback_query(F.data == "adm_toggle_wish_money")
+async def adm_toggle_wish_money_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    currently_enabled = await asyncio.to_thread(repo.get_wish_money_enabled)
+    if not await asyncio.to_thread(repo.set_wish_money_enabled, not currently_enabled):
+        await safe_answer_callback(
+            callback,
+            "أضف عنوان Wish Money أولاً من زر تعديل العنوان، ثم فعّل الطريقة.",
+            show_alert=True,
+        )
+        return
+    await adm_payment_addresses_callback(callback, state)
 
 
 @router.callback_query(F.data.startswith("adm_pay_edit_"))
@@ -2172,6 +2194,8 @@ async def adm_pay_reset_callback(callback: CallbackQuery):
     await asyncio.to_thread(repo.reset_payment_address, method)
     label = repo.PAYMENT_METHOD_LABELS[method]
     fallback = await asyncio.to_thread(repo.get_payment_address_fallback, method)
+    if method == 'wish_usd' and not str(fallback or '').strip():
+        await asyncio.to_thread(repo.set_wish_money_enabled, False)
     await safe_edit_text(
         callback.message,
         f"✔️ أُعيد <b>{html.escape(str(label))}</b> إلى القيمة الاحتياطية في Render.\n\n"

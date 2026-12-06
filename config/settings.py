@@ -106,6 +106,7 @@ SYP_VERSION = 'new'  # Canonical bot balances are always new SYP
 SYRIATEL_CASH_NUMBERS = os.getenv('SYRIATEL_CASH_NUMBERS', '83935571\n00229271')
 SHAM_CASH_SYP_ADDRESS = os.getenv('SHAM_CASH_SYP_ADDRESS', 'SHAM-SYP-1092')
 SHAM_CASH_USD_ADDRESS = os.getenv('SHAM_CASH_USD_ADDRESS', 'SHAM-USD-5093')
+WISH_MONEY_USD_ADDRESS = os.getenv('WISH_MONEY_USD_ADDRESS', '').strip()
 USDT_TRC20_ADDRESS = os.getenv('USDT_TRC20_ADDRESS', 'TYxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
 USDT_BEP20_ADDRESS = os.getenv('USDT_BEP20_ADDRESS', '0xuxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx')
 
@@ -149,6 +150,8 @@ SHAM_CASH_API_QUERY = os.getenv('SHAM_CASH_API_QUERY', '')
 SHAM_CASH_AUTO_MODE = os.getenv('SHAM_CASH_AUTO_MODE', 'off')  # off | verify_only | auto_approve
 SHAM_CASH_REVIEW_GROUP_ID = os.getenv('SHAM_CASH_REVIEW_GROUP_ID') or os.getenv('SHAM_CASH_AUTO_CHANNEL_ID')
 SHAM_CASH_AUTO_CHANNEL_ID = SHAM_CASH_REVIEW_GROUP_ID
+# This method is always reviewed manually in its dedicated private group.
+WISH_MONEY_REVIEW_GROUP_ID = os.getenv('WISH_MONEY_REVIEW_GROUP_ID', '').strip() or None
 SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS = os.getenv(
     'SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS', ''
 ).strip()

@@ -48,6 +48,7 @@ PREMIUM_EMOJI = {
     "usdt": "5949309318833642148",       # USDT
     "syriatel": "5949764774345579077",   # Syriatel Cash
     "shamcash": "5949793056705224493",   # ShamCash
+    "wish_money": "5427118703835625983", # User-supplied Wish Money icon
     "account": "5332724926216428039",    # 📇 Finance
     "referrals": "5271837459783638319",  # ↔️ Finance
     "leaderboard": "5440539497383087970",# 🥇
@@ -102,6 +103,8 @@ def _icon_for_text(text: object) -> str | None:
         return PREMIUM_EMOJI["syriatel"]
     if "sham cash" in lowered or "shamcash" in lowered or "شام كاش" in value:
         return PREMIUM_EMOJI["shamcash"]
+    if "wish money" in lowered or "ويش موني" in value:
+        return PREMIUM_EMOJI["wish_money"]
     # Provider-specific icons above take priority. Bot/game charge buttons use
     # the supplied iChancy lightning custom emoji instead of a text ⚡ glyph.
     if "شحن" in value or "إيداع" in value:
@@ -237,7 +240,7 @@ def premium_button(*, text: str, **kwargs):
         kwargs.pop("icon_custom_emoji_id", None)
         requested_icon = override["icon_custom_emoji_id"] or _icon_for_text(text)
     else:
-        requested_icon = kwargs.pop("icon_custom_emoji_id", None) or _icon_for_text(text)
+        requested_icon = kwargs.pop("icon_custom_emoji_id", None) or base_icon_id or _icon_for_text(text)
     icon_id = requested_icon if CUSTOM_EMOJI_BUTTONS_ENABLED else None
     kwargs["style"] = override.get("style", base_style)
     if icon_id:

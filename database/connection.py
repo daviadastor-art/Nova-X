@@ -400,7 +400,8 @@ class DatabaseManager:
             syriatel_auto_mode VARCHAR(30) DEFAULT 'off',
             syriatel_auto_channel_id VARCHAR(80),
             shamcash_auto_mode VARCHAR(30) DEFAULT 'off',
-            shamcash_auto_channel_id VARCHAR(80)
+            shamcash_auto_channel_id VARCHAR(80),
+            wish_money_enabled BOOLEAN DEFAULT FALSE
         );
         """
 
@@ -680,6 +681,7 @@ class DatabaseManager:
         # إعدادات أتمتة إيداع ShamCash من لوحة المشرف
         alter_settings_shamcash_auto_mode = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS shamcash_auto_mode VARCHAR(30) DEFAULT 'off';"
         alter_settings_shamcash_auto_channel = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS shamcash_auto_channel_id VARCHAR(80);"
+        alter_settings_wish_money_enabled = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS wish_money_enabled BOOLEAN DEFAULT FALSE;"
         # 🆕 حدود الإيداع والسحب الدنيا — يمكن للمشرف تعديلها من Dashboard
         alter_settings_min_deposit_syp = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS min_deposit_syp BIGINT DEFAULT 20000;"
         alter_settings_min_deposit_usd = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS min_deposit_usd INT DEFAULT 5;"
@@ -999,6 +1001,7 @@ class DatabaseManager:
             alter_settings_syriatel_auto_channel,
             alter_settings_shamcash_auto_mode,
             alter_settings_shamcash_auto_channel,
+            alter_settings_wish_money_enabled,
             alter_settings_min_deposit_syp,
             alter_settings_min_deposit_usd,
             alter_settings_min_withdraw_syp,

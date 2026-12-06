@@ -914,7 +914,7 @@ async def withdraw_from_player_game(
 
 
 def get_syriatel_auto_config():
-    """إعدادات أتمتة Syriatel من قاعدة البيانات مع fallback لمتغيرات البيئة."""
+    """إعدادات Syriatel؛ وجهة المجموعة الصريحة في البيئة تتقدم على قيمة DB قديمة."""
     try:
         bs = repo.get_bot_settings() or {}
     except Exception:
@@ -922,12 +922,12 @@ def get_syriatel_auto_config():
     mode = str(bs.get('syriatel_auto_mode') or getattr(settings, 'SYRIATEL_AUTO_MODE', 'off') or 'off').strip()
     if mode not in ('off', 'verify_only', 'auto_approve'):
         mode = 'off'
-    channel_id = str(bs.get('syriatel_auto_channel_id') or getattr(settings, 'SYRIATEL_REVIEW_GROUP_ID', '') or '').strip()
+    channel_id = str(getattr(settings, 'SYRIATEL_REVIEW_GROUP_ID', '') or bs.get('syriatel_auto_channel_id') or '').strip()
     return mode, channel_id
 
 
 def get_shamcash_auto_config():
-    """إعدادات أتمتة ShamCash من قاعدة البيانات مع fallback لمتغيرات البيئة."""
+    """إعدادات ShamCash؛ وجهة المجموعة الصريحة في البيئة تتقدم على قيمة DB قديمة."""
     try:
         bs = repo.get_bot_settings() or {}
     except Exception:
@@ -935,7 +935,7 @@ def get_shamcash_auto_config():
     mode = str(bs.get('shamcash_auto_mode') or getattr(settings, 'SHAM_CASH_AUTO_MODE', 'off') or 'off').strip()
     if mode not in ('off', 'verify_only', 'auto_approve'):
         mode = 'off'
-    channel_id = str(bs.get('shamcash_auto_channel_id') or getattr(settings, 'SHAM_CASH_REVIEW_GROUP_ID', '') or '').strip()
+    channel_id = str(getattr(settings, 'SHAM_CASH_REVIEW_GROUP_ID', '') or bs.get('shamcash_auto_channel_id') or '').strip()
     return mode, channel_id
 
 

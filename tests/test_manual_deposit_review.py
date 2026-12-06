@@ -8,6 +8,19 @@ from telegram_bot.handlers import admin, menu
 
 
 class DepositReviewDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    def test_shamcash_environment_group_overrides_stale_database_channel(self):
+        with (
+            patch.object(menu.repo, 'get_bot_settings', return_value={
+                'shamcash_auto_mode': 'auto_approve',
+                'shamcash_auto_channel_id': '-100old-channel',
+            }),
+            patch.object(menu.settings, 'SHAM_CASH_REVIEW_GROUP_ID', '-100new-shamcash-group'),
+        ):
+            mode, target = menu.get_shamcash_auto_config()
+
+        self.assertEqual(mode, 'auto_approve')
+        self.assertEqual(target, '-100new-shamcash-group')
+
     async def test_channel_send_failure_falls_back_to_admin_private_message(self):
         bot = SimpleNamespace(send_message=AsyncMock(side_effect=[RuntimeError('bot is not an administrator'), None]))
         keyboard = object()

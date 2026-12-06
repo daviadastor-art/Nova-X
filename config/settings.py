@@ -12,12 +12,16 @@ ADMIN_IDS = os.getenv('ADMIN_IDS', ADMIN_ID or '')
 BUTTON_EDITOR_PASSWORD = os.getenv('BUTTON_EDITOR_PASSWORD', '')
 BUTTON_EDITOR_SESSION_SECRET = os.getenv('BUTTON_EDITOR_SESSION_SECRET', '')
 
-# Channels Configuration for manual deposits and withdrawals
-DEPOSIT_CHANNEL_ID = os.getenv('DEPOSIT_CHANNEL_ID')
-WITHDRAWAL_CHANNEL_ID = os.getenv('WITHDRAWAL_CHANNEL_ID')
+# Telegram destinations accept either groups or channels (Telegram chat IDs).
+# *_CHANNEL_ID names remain as backward-compatible fallbacks for existing deployments.
+DEPOSIT_GROUP_ID = os.getenv('DEPOSIT_GROUP_ID') or os.getenv('DEPOSIT_CHANNEL_ID')
+DEPOSIT_CHANNEL_ID = DEPOSIT_GROUP_ID
+WITHDRAWAL_GROUP_ID = os.getenv('WITHDRAWAL_GROUP_ID') or os.getenv('WITHDRAWAL_CHANNEL_ID')
+WITHDRAWAL_CHANNEL_ID = WITHDRAWAL_GROUP_ID
 
-# 🆕 جديد - قناة السجلات
-LOG_CHANNEL_ID = os.getenv('LOG_CHANNEL_ID')
+# 🆕 وجهة السجلات؛ يمكن أن تكون مجموعة أو قناة.
+LOG_GROUP_ID = os.getenv('LOG_GROUP_ID') or os.getenv('LOG_CHANNEL_ID')
+LOG_CHANNEL_ID = LOG_GROUP_ID
 
 # قناة النسخ الاحتياطي الكاملة لقاعدة البيانات.
 BACKUP_CHANNEL_ID = os.getenv('BACKUP_CHANNEL_ID', '-1004487457598')
@@ -115,9 +119,9 @@ def validate_config():
     if not AGENT_USERNAME or not AGENT_PASSWORD:
         raise ValueError("AGENT_USERNAME or AGENT_PASSWORD is not set for official iChancy API authentication")
     
-    # 🆕 جديد - تحذير للـ Log Channel (اختياري)
+    # 🆕 تحذير وجهة السجلات (اختيارية)
     if not LOG_CHANNEL_ID:
-        print("⚠️ WARNING: LOG_CHANNEL_ID not set - logging disabled")
+        print("⚠️ WARNING: LOG_GROUP_ID/LOG_CHANNEL_ID not set - logging disabled")
 
     if not FORCE_SUBSCRIPTION_CHAT_ID:
         print("⚠️ WARNING: FORCE_SUBSCRIPTION_CHAT_ID not set - force subscription disabled")
@@ -127,7 +131,7 @@ def validate_config():
         print("⚠️ WARNING: Exchange rates not properly configured")
 
 
-# Syriatel Cash API auto verification
+# Syriatel Cash API auto verification; review destination can be a group or channel.
 SYRIATEL_API_BASE_URL = os.getenv('SYRIATEL_API_BASE_URL', 'https://apisyria.com/api/v1').rstrip('?')
 SYRIATEL_API_TOKEN = os.getenv('SYRIATEL_API_TOKEN')
 SYRIATEL_API_QUERY = os.getenv('SYRIATEL_API_QUERY')  # phone number or secret code subscribed in API
@@ -136,13 +140,15 @@ SYRIATEL_AUTO_APPROVE_ENABLED = os.getenv('SYRIATEL_AUTO_APPROVE_ENABLED', 'true
 
 # Optional defaults for Syriatel Cash automation; DB/Mini App settings override these.
 SYRIATEL_AUTO_MODE = os.getenv('SYRIATEL_AUTO_MODE', 'off')  # off | verify_only | auto_approve
-SYRIATEL_AUTO_CHANNEL_ID = os.getenv('SYRIATEL_AUTO_CHANNEL_ID')
+SYRIATEL_REVIEW_GROUP_ID = os.getenv('SYRIATEL_REVIEW_GROUP_ID') or os.getenv('SYRIATEL_AUTO_CHANNEL_ID')
+SYRIATEL_AUTO_CHANNEL_ID = SYRIATEL_REVIEW_GROUP_ID
 
 # ShamCash automatic verification uses the same API Syria key. The account
 # address is normally taken from the active payment route/profile.
 SHAM_CASH_API_QUERY = os.getenv('SHAM_CASH_API_QUERY', '')
 SHAM_CASH_AUTO_MODE = os.getenv('SHAM_CASH_AUTO_MODE', 'off')  # off | verify_only | auto_approve
-SHAM_CASH_AUTO_CHANNEL_ID = os.getenv('SHAM_CASH_AUTO_CHANNEL_ID')
+SHAM_CASH_REVIEW_GROUP_ID = os.getenv('SHAM_CASH_REVIEW_GROUP_ID') or os.getenv('SHAM_CASH_AUTO_CHANNEL_ID')
+SHAM_CASH_AUTO_CHANNEL_ID = SHAM_CASH_REVIEW_GROUP_ID
 
 
 # Free-tier / Neon optimization

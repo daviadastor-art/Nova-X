@@ -339,7 +339,7 @@ async def generate_daily_report(bot: Bot):
                 logger.warning(f"Failed to send daily report to {admin_id}: {e}")
 
         # إرسال سجل
-        log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
+        log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
         if log_channel_id:
             try:
                 await bot.send_message(chat_id=log_channel_id, text=report_text, parse_mode="HTML")
@@ -372,7 +372,7 @@ async def check_agent_balance_and_alert(bot: Bot):
             )
 
             # 🌟 إرسال إلى قناة السجلات
-            log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
+            log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
             if log_channel_id:
                 try:
                     await bot.send_message(chat_id=log_channel_id, text=alert_text, parse_mode="HTML")
@@ -536,7 +536,7 @@ async def _notify_admins_leaderboard(bot: Bot, text):
         return
     admin_ids = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
     targets = list(admin_ids)
-    log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
+    log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
     if log_channel_id:
         targets.append(str(log_channel_id))
     for target in targets:
@@ -722,7 +722,7 @@ async def check_agent_balance_periodic(bot: Bot):
 async def notify_agent_balance_increase(bot: Bot, old_balance: int, new_balance: int, added_amount: int):
     """إرسال إشعار عند زيادة رصيد الكاشيرة."""
     try:
-        log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
+        log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
 
         notification_text = (
             "🪙 <b>تحديث رصيد الكاشيرة</b>\n\n"
@@ -1260,9 +1260,9 @@ async def admin_settings_get_handler(request):
             'game_bonus_enabled': bool(bot_settings.get('game_bonus_enabled', True)),
             'game_bonus_apply_percent': float(bot_settings.get('game_bonus_apply_percent') if bot_settings.get('game_bonus_apply_percent') is not None else 10),
             'syriatel_auto_mode': str(bot_settings.get('syriatel_auto_mode') or getattr(settings, 'SYRIATEL_AUTO_MODE', 'off') or 'off'),
-            'syriatel_auto_channel_id': str(bot_settings.get('syriatel_auto_channel_id') or getattr(settings, 'SYRIATEL_AUTO_CHANNEL_ID', '') or ''),
+            'syriatel_auto_channel_id': str(bot_settings.get('syriatel_auto_channel_id') or getattr(settings, 'SYRIATEL_REVIEW_GROUP_ID', '') or ''),
             'shamcash_auto_mode': str(bot_settings.get('shamcash_auto_mode') or getattr(settings, 'SHAM_CASH_AUTO_MODE', 'off') or 'off'),
-            'shamcash_auto_channel_id': str(bot_settings.get('shamcash_auto_channel_id') or getattr(settings, 'SHAM_CASH_AUTO_CHANNEL_ID', '') or ''),
+            'shamcash_auto_channel_id': str(bot_settings.get('shamcash_auto_channel_id') or getattr(settings, 'SHAM_CASH_REVIEW_GROUP_ID', '') or ''),
             'min_deposit_syp': int(bot_settings.get('min_deposit_syp') or 20000),
             'min_deposit_usd': int(bot_settings.get('min_deposit_usd') or 5),
             'min_withdraw_syp': int(bot_settings.get('min_withdraw_syp') or 25000),
@@ -3439,7 +3439,7 @@ async def user_spin_wheel_handler(request):
                     "• تواصل مع المستخدم وأرسل كود هدية مناسب."
                 )
                 targets = []
-                log_channel_id = getattr(settings, 'LOG_CHANNEL_ID', None)
+                log_channel_id = getattr(settings, 'LOG_GROUP_ID', None)
                 if log_channel_id:
                     targets.append(log_channel_id)
                 targets += [item.strip() for item in str(getattr(settings, 'ADMIN_IDS', settings.ADMIN_ID)).split(',') if item.strip()]
@@ -3664,7 +3664,7 @@ async def oxapay_webhook_handler(request):
 
 async def send_oxapay_deposit_log(bot, payload, tx=None, result=None, event='created'):
     """Send a complete, private-channel audit entry for every OxaPay lifecycle event."""
-    channel_id = oxapay.DEPOSIT_LOG_CHANNEL_ID
+    channel_id = oxapay.DEPOSIT_GROUP_ID or getattr(settings, 'DEPOSIT_GROUP_ID', None)
     if not channel_id:
         return False
     tx = tx or {}

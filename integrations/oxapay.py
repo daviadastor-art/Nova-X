@@ -15,7 +15,13 @@ API_BASE = os.getenv("OXAPAY_API_BASE", "https://api.oxapay.com/v1").rstrip("/")
 MERCHANT_API_KEY = os.getenv("OXAPAY_MERCHANT_API_KEY", "").strip()
 CALLBACK_URL = os.getenv("OXAPAY_WEBHOOK_URL", "").strip()
 FEE_PAID_BY_PAYER = 1 if os.getenv("OXAPAY_FEE_PAID_BY_PAYER", "1").strip().lower() in ("1", "true", "yes") else 0
-DEPOSIT_LOG_CHANNEL_ID = os.getenv("OXAPAY_DEPOSIT_LOG_CHANNEL_ID", "").strip()
+# One Telegram destination for OxaPay notices/review; accepts groups or channels.
+# Keep the legacy variable as a fallback for existing deployments.
+DEPOSIT_GROUP_ID = (
+    os.getenv("OXAPAY_DEPOSIT_GROUP_ID", "").strip()
+    or os.getenv("OXAPAY_DEPOSIT_LOG_CHANNEL_ID", "").strip()
+)
+DEPOSIT_LOG_CHANNEL_ID = DEPOSIT_GROUP_ID
 
 # OxaPay network labels are configurable because providers may rename them.
 NETWORKS = {

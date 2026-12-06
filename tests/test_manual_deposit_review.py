@@ -22,6 +22,29 @@ class DepositReviewDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fallback_call.kwargs['text'], 'review text')
         self.assertIs(fallback_call.kwargs['reply_markup'], keyboard)
 
+    async def test_user_details_button_posts_details_into_regular_group(self):
+        details = {
+            'telegram_id': '12345', 'telegram_username': 'customer', 'ichancy_username': 'player',
+            'player_id': '77', 'bot_balance': 100, 'game_balance': 200, 'terms_accepted': True,
+            'tx_count': 3, 'pending_count': 1, 'approved_count': 1, 'rejected_count': 1, 'ref_count': 2,
+        }
+        callback = SimpleNamespace(
+            data='user_details_12345',
+            from_user=SimpleNamespace(id=8312300160),
+            message=SimpleNamespace(chat=SimpleNamespace(type='group', id=-1001234567890)),
+            bot=SimpleNamespace(send_message=AsyncMock()),
+        )
+        with (
+            patch.object(admin, 'ensure_admin_callback', new=AsyncMock(return_value=True)),
+            patch.object(admin.repo, 'get_user_details', return_value=details),
+            patch.object(admin, 'safe_answer_callback', new=AsyncMock()),
+        ):
+            await admin.user_details_callback(callback)
+
+        callback.bot.send_message.assert_awaited_once()
+        self.assertEqual(callback.bot.send_message.await_args.kwargs['chat_id'], -1001234567890)
+        self.assertIn('تفاصيل المستخدم', callback.bot.send_message.await_args.kwargs['text'])
+
 
 class ManualDepositRecheckTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

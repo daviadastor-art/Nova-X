@@ -133,20 +133,20 @@ async def user_details_callback(callback: CallbackQuery):
         f"🧑‍🤝‍🧑 <b>الإحالات النشطة:</b> <code>{details['ref_count']}</code>"
     )
     try:
-        if callback.message and callback.message.chat.type in {"channel", "supergroup"}:
+        if callback.message and callback.message.chat.type in {"channel", "group", "supergroup"}:
             channel_text = "📩 <b>تفاصيل المستخدم المرتبط بطلب الشحن</b>\n\n" + text
             await callback.bot.send_message(
                 chat_id=callback.message.chat.id,
                 text=channel_text,
                 parse_mode="HTML"
             )
-            await safe_answer_callback(callback, "✔️ نُشرت التفاصيل في قناة الطلبات.")
+            await safe_answer_callback(callback, "✔️ نُشرت التفاصيل في مجموعة/وجهة الطلبات.")
         else:
             await callback.bot.send_message(callback.from_user.id, text, parse_mode="HTML")
             await safe_answer_callback(callback, "✔️ أُرسلت التفاصيل إلى محادثتك الخاصة.")
     except Exception as e:
         logger.exception("Failed to send user details to the authorized destination: %s", e)
-        await safe_answer_callback(callback, "تعذر إرسال التفاصيل. تحقق من صلاحيات البوت في القناة أو ابدأ محادثة خاصة معه.", show_alert=True)
+        await safe_answer_callback(callback, "تعذر إرسال التفاصيل. تحقق من صلاحيات البوت في المجموعة أو ابدأ محادثة خاصة معه.", show_alert=True)
 
 
 def get_rejection_reason_keyboard(prefix: str, tx_id: int):
@@ -341,7 +341,7 @@ def build_admin_dashboard_text(bot_settings, is_ichancy_api_alive, total_bot_bal
 
 
 async def send_log_message(bot, text, parse_mode="HTML"):
-    log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
+    log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
     if not log_channel_id:
         return
     try:

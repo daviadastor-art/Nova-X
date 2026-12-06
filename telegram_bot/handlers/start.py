@@ -168,7 +168,7 @@ def get_user_menu_keyboard(user_id):
 
 async def send_log_message(bot, text, parse_mode="HTML"):
     """إرسال رسالة سجل إلى قناة Log"""
-    log_channel_id = getattr(settings, "LOG_CHANNEL_ID", None)
+    log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
     if not log_channel_id:
         return False
     try:

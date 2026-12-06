@@ -186,7 +186,7 @@ async def forward_support_message_to_admins(message: Message):
 
 
 def get_log_channel_id():
-    return getattr(settings, "LOG_CHANNEL_ID", None)
+    return getattr(settings, "LOG_GROUP_ID", None)
 
 
 # 🌟 تحسين دالة إرسال السجلات لتعيد bool وتدعم التتبع
@@ -922,7 +922,7 @@ def get_syriatel_auto_config():
     mode = str(bs.get('syriatel_auto_mode') or getattr(settings, 'SYRIATEL_AUTO_MODE', 'off') or 'off').strip()
     if mode not in ('off', 'verify_only', 'auto_approve'):
         mode = 'off'
-    channel_id = str(bs.get('syriatel_auto_channel_id') or getattr(settings, 'SYRIATEL_AUTO_CHANNEL_ID', '') or '').strip()
+    channel_id = str(bs.get('syriatel_auto_channel_id') or getattr(settings, 'SYRIATEL_REVIEW_GROUP_ID', '') or '').strip()
     return mode, channel_id
 
 
@@ -935,7 +935,7 @@ def get_shamcash_auto_config():
     mode = str(bs.get('shamcash_auto_mode') or getattr(settings, 'SHAM_CASH_AUTO_MODE', 'off') or 'off').strip()
     if mode not in ('off', 'verify_only', 'auto_approve'):
         mode = 'off'
-    channel_id = str(bs.get('shamcash_auto_channel_id') or getattr(settings, 'SHAM_CASH_AUTO_CHANNEL_ID', '') or '').strip()
+    channel_id = str(bs.get('shamcash_auto_channel_id') or getattr(settings, 'SHAM_CASH_REVIEW_GROUP_ID', '') or '').strip()
     return mode, channel_id
 
 
@@ -1544,7 +1544,7 @@ async def _notify_oxapay_admin_review(bot, tx, reason):
         [premium_button(text="🔄 إعادة التحقق من OxaPay", callback_data=f"recheck_oxapay_{tx_id}")],
         [premium_button(text="🧑‍💼 تفاصيل المستخدم", callback_data=f"user_details_{tx.get('user_telegram_id')}")],
     ])
-    target_chat = oxapay.DEPOSIT_LOG_CHANNEL_ID or getattr(settings, 'DEPOSIT_CHANNEL_ID', None)
+    target_chat = oxapay.DEPOSIT_GROUP_ID or getattr(settings, 'DEPOSIT_GROUP_ID', None)
     if target_chat:
         try:
             await bot.send_message(chat_id=target_chat, text=text, reply_markup=keyboard, parse_mode="HTML")
@@ -1889,10 +1889,11 @@ async def process_deposit_amount(message: Message, state: FSMContext):
                     network=payment.get('network') or gateway, address=payment['address'],
                     expected_crypto_amount=payment.get('pay_amount') or amount_usdt
                 )
-                if oxapay.DEPOSIT_LOG_CHANNEL_ID:
+                oxapay_notice_group = oxapay.DEPOSIT_GROUP_ID or getattr(settings, 'DEPOSIT_GROUP_ID', None)
+                if oxapay_notice_group:
                     try:
                         await message.bot.send_message(
-                            chat_id=oxapay.DEPOSIT_LOG_CHANNEL_ID,
+                            chat_id=oxapay_notice_group,
                             text=(
                                 "🌟 <b>إنشاء طلب إيداع USDT</b>\n\n"
                                 f"📍 الطلب: <code>#{tx_id}</code>\n"
@@ -2225,7 +2226,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             else _shamcash_channel if gateway in ('sham_syp', 'sham_usd')
             else None
         )
-        target_chat = provider_review_channel or settings.DEPOSIT_CHANNEL_ID or None
+        target_chat = provider_review_channel or settings.DEPOSIT_GROUP_ID or None
 
         if auto_verify_note and auto_channel_sender:
             auto_notice_channel = _syriatel_channel if gateway == 'syriatel' else _shamcash_channel
@@ -2651,7 +2652,7 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
         [premium_button(text=copy_wd_label, callback_data=copy_wd_data)]
     ])
 
-    target_chat = settings.WITHDRAWAL_CHANNEL_ID if settings.WITHDRAWAL_CHANNEL_ID else None
+    target_chat = settings.WITHDRAWAL_GROUP_ID if settings.WITHDRAWAL_GROUP_ID else None
     try:
         if target_chat:
             await callback.bot.send_message(chat_id=target_chat, text=admin_text, reply_markup=admin_keyboard, parse_mode="HTML")

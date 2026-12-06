@@ -4,6 +4,7 @@ import json
 import hmac
 import time
 import hashlib
+import math
 import logging
 import asyncio
 import urllib.parse
@@ -3600,11 +3601,25 @@ async def admin_features_post_handler(request):
                 return web.json_response({'error': 'معرّف الجائزة غير صالح'}, status=400)
             weight = float(payload['weight']) if payload.get('weight') is not None else None
             value = float(payload['prize_value']) if payload.get('prize_value') is not None else None
-            if weight is not None and (weight < 0 or weight > 100):
+            if weight is not None and (not math.isfinite(weight) or weight < 0 or weight > 100):
                 return web.json_response({'error': 'الاحتمال يجب أن يكون بين 0 و100'}, status=400)
-            if value is not None and value < 0:
+            if value is not None and (not math.isfinite(value) or value < 0):
                 return web.json_response({'error': 'قيمة الجائزة غير صالحة'}, status=400)
             active = parse_bool(payload.get('is_active'))
+            current_prizes = await asyncio.to_thread(repo.list_wheel_prizes, True)
+            current_prize = next((p for p in current_prizes if int(p.get('id') or 0) == prize_id), None)
+            if not current_prize:
+                return web.json_response({'error': 'الجائزة غير موجودة'}, status=404)
+            effective_weight = float(current_prize.get('weight') or 0) if weight is None else weight
+            effective_active = bool(current_prize.get('is_active')) if active is None else active
+            total_weight = sum(
+                effective_weight if int(p.get('id') or 0) == prize_id and effective_active
+                else float(p.get('weight') or 0) if p.get('is_active') and int(p.get('id') or 0) != prize_id
+                else 0.0
+                for p in current_prizes
+            )
+            if total_weight <= 0:
+                return web.json_response({'error': 'يجب إبقاء جائزة واحدة مفعّلة على الأقل بوزن أكبر من صفر'}, status=400)
             ok = await asyncio.to_thread(repo.update_wheel_prize, prize_id, payload.get('label'), value, weight, active)
             return web.json_response({'ok': bool(ok)})
 

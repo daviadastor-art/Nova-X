@@ -8,6 +8,19 @@ from telegram_bot.button_editor import button_key
 from telegram_bot.handlers import admin, menu
 
 
+class WheelPrizeOddsTests(unittest.TestCase):
+    def test_admin_probability_is_normalized_over_active_prize_weights(self):
+        prizes = [
+            {'id': 1, 'weight': 15, 'is_active': True},
+            {'id': 2, 'weight': 35, 'is_active': True},
+            {'id': 3, 'weight': 50, 'is_active': False},
+        ]
+
+        self.assertAlmostEqual(admin._wheel_prize_actual_percent(prizes[0], prizes), 30.0)
+        self.assertAlmostEqual(admin._wheel_prize_actual_percent(prizes[1], prizes), 70.0)
+        self.assertEqual(admin._wheel_prize_actual_percent(prizes[2], prizes), 0.0)
+
+
 class DepositReviewDeliveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_deposit_review_user_record_is_awaited_before_use(self):
         expected = {'bot_balance': 123, 'player_id': '77', 'ichancy_username': 'player'}

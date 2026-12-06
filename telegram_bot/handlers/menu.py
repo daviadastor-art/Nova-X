@@ -2571,12 +2571,29 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
     gross_label = data.get('gross_label')
     commission_label = data.get('commission_label')
     net_label = data.get('net_label')
+    net_value = data.get('net_value')
+    currency_label = data.get('currency_label')
 
     if entered_syp is None or not gateway or not recipient:
         await send_expired_flow_message(callback.message, callback.from_user.id)
         await state.clear()
         await safe_answer_callback(callback, "🚧 بيانات الطلب غير مكتملة.", show_alert=True)
         return
+
+    if gateway in {'sham_syp', 'sham_usd'}:
+        expected_currency = 'USD' if gateway == 'sham_usd' else 'SYP'
+        try:
+            net_value = Decimal(str(net_value))
+        except (InvalidOperation, TypeError, ValueError):
+            net_value = Decimal('0')
+        if net_value <= 0 or currency_label != expected_currency:
+            await callback.message.answer(
+                "⚠️ <b>بيانات صافي السحب غير مكتملة أو غير صالحة.</b> لم يُخصم أي رصيد؛ أعد إنشاء طلب السحب.",
+                parse_mode="HTML",
+            )
+            await state.clear()
+            await safe_answer_callback(callback, "بيانات السحب غير مكتملة.", show_alert=True)
+            return
 
     short_tx_code = "JUDE-W-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 

@@ -1,10 +1,12 @@
 import asyncio
 import unittest
 import uuid
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 from integrations import syriatel_cash as api
 from telegram_bot.handlers import admin
+from telegram_bot.handlers import menu
 
 
 class FakeResponse:
@@ -245,6 +247,85 @@ class ShamCashWithdrawalRefundGuardTests(unittest.TestCase):
                 self.assertEqual(result["reason"], "transfer_may_have_landed")
                 self.assertTrue(connection.rolled_back)
                 self.assertEqual(len(cursor.queries), 1)
+
+
+class ShamCashWithdrawalConfirmationTests(unittest.TestCase):
+    def test_confirmation_reads_and_persists_net_amount_and_currency(self):
+        state_data = {
+            "entered_syp": 1000,
+            "withdraw_gateway": "sham_syp",
+            "withdraw_recipient": "recipient-account",
+            "gross_label": "1,000 SYP",
+            "commission_label": "100 SYP",
+            "net_label": "900 SYP",
+            "net_value": 900.0,
+            "currency_label": "SYP",
+            "wheel_commission_percent": 0,
+        }
+        state = SimpleNamespace(
+            get_data=AsyncMock(return_value=state_data),
+            clear=AsyncMock(),
+        )
+        user = SimpleNamespace(id=123, username="tester", first_name="Tester")
+        callback_message = SimpleNamespace(answer=AsyncMock())
+        callback = SimpleNamespace(
+            from_user=user,
+            message=callback_message,
+            bot=object(),
+        )
+        create_withdraw = Mock(return_value={
+            "success": True,
+            "tx_id": 7,
+            "old_balance": 5000,
+        })
+
+        with patch.object(menu.repo, "service_gate_status", return_value=(True, "")), \
+                patch.object(menu.repo, "get_user", return_value={"player_id": None, "ichancy_username": None}), \
+                patch.object(menu.repo, "create_withdraw_transaction_atomic", create_withdraw), \
+                patch.object(menu, "safe_delete_message", new_callable=AsyncMock), \
+                patch.object(menu, "safe_answer_callback", new_callable=AsyncMock), \
+                patch.object(menu, "send_log_message", new_callable=AsyncMock), \
+                patch.object(menu, "notify_admins", new_callable=AsyncMock), \
+                patch.object(menu, "format_withdraw_admin_message", return_value="withdrawal"), \
+                patch.object(menu, "_fmt_syp_dual", side_effect=lambda amount: str(amount)), \
+                patch.object(menu, "get_user_menu_keyboard", return_value=None), \
+                patch.object(menu.settings, "WITHDRAWAL_GROUP_ID", None):
+            asyncio.run(menu.confirm_withdraw_callback(callback, state))
+
+        create_withdraw.assert_called_once()
+        self.assertEqual(create_withdraw.call_args.kwargs["withdraw_net_amount"], 900.0)
+        self.assertEqual(create_withdraw.call_args.kwargs["withdraw_currency"], "SYP")
+
+    def test_confirmation_rejects_missing_shamcash_payout_data(self):
+        state_data = {
+            "entered_syp": 1000,
+            "withdraw_gateway": "sham_usd",
+            "withdraw_recipient": "recipient-account",
+            "gross_label": "10 USD",
+            "commission_label": "1 USD",
+            "net_label": "9 USD",
+        }
+        state = SimpleNamespace(
+            get_data=AsyncMock(return_value=state_data),
+            clear=AsyncMock(),
+        )
+        user = SimpleNamespace(id=123, username="tester", first_name="Tester")
+        callback = SimpleNamespace(
+            from_user=user,
+            message=SimpleNamespace(answer=AsyncMock()),
+            bot=object(),
+        )
+
+        with patch.object(menu.repo, "service_gate_status", return_value=(True, "")), \
+                patch.object(menu.repo, "get_user", return_value={"player_id": None}), \
+                patch.object(menu.repo, "create_withdraw_transaction_atomic") as create_withdraw, \
+                patch.object(menu, "safe_answer_callback", new_callable=AsyncMock), \
+                patch.object(menu, "get_user_menu_keyboard", return_value=None):
+            asyncio.run(menu.confirm_withdraw_callback(callback, state))
+
+        create_withdraw.assert_not_called()
+        state.clear.assert_awaited_once()
+        callback.message.answer.assert_awaited_once()
 
 
 if __name__ == "__main__":

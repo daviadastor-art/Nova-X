@@ -7,7 +7,7 @@ import string
 import html
 from datetime import datetime, timezone, timedelta
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton
 from aiogram.filters import Command, Filter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -18,6 +18,7 @@ from ichancy_api.client import ichancy_api_client
 from database.connection import DatabaseManager
 from telegram_bot.middlewares.terms_check import invalidate_user_status_cache
 from telegram_bot.backup import run_backup_and_send
+from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -102,7 +103,7 @@ class HasPendingRejection(Filter):
 
 @router.callback_query(F.data.startswith("user_details_"))
 async def user_details_callback(callback: CallbackQuery):
-    """✔️ معالج زر 'تفاصيل المستخدم' - يرسل التفاصيل لمحادثة المشرف الخاصة."""
+    """Send user details to the admin privately or to the restricted request channel."""
     if not await ensure_admin_callback(callback):
         return
     telegram_id = callback.data.replace("user_details_", "")
@@ -129,10 +130,20 @@ async def user_details_callback(callback: CallbackQuery):
         f"🧑‍🤝‍🧑 <b>الإحالات النشطة:</b> <code>{details['ref_count']}</code>"
     )
     try:
-        await callback.bot.send_message(callback.from_user.id, text, parse_mode="HTML")
-        await safe_answer_callback(callback, "✔️ أُرسلت التفاصيل إلى محادثتك الخاصة.")
-    except Exception:
-        await safe_answer_callback(callback, text[:190], show_alert=True)
+        if callback.message and callback.message.chat.type in {"channel", "supergroup"}:
+            channel_text = "📩 <b>تفاصيل المستخدم المرتبط بطلب الشحن</b>\n\n" + text
+            await callback.bot.send_message(
+                chat_id=callback.message.chat.id,
+                text=channel_text,
+                parse_mode="HTML"
+            )
+            await safe_answer_callback(callback, "✔️ نُشرت التفاصيل في قناة الطلبات.")
+        else:
+            await callback.bot.send_message(callback.from_user.id, text, parse_mode="HTML")
+            await safe_answer_callback(callback, "✔️ أُرسلت التفاصيل إلى محادثتك الخاصة.")
+    except Exception as e:
+        logger.exception("Failed to send user details to the authorized destination: %s", e)
+        await safe_answer_callback(callback, "تعذر إرسال التفاصيل. تحقق من صلاحيات البوت في القناة أو ابدأ محادثة خاصة معه.", show_alert=True)
 
 
 def get_rejection_reason_keyboard(prefix: str, tx_id: int):
@@ -221,12 +232,14 @@ def get_admin_keyboard():
 
 
 def get_admin_dashboard_keyboard(refresh_callback="caesar_control_panel"):
-    webapp_url = f"{getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')}/dashboard?v=admin-campaigns-v9-20260716"
+    base_url = getattr(settings, 'PUBLIC_APP_URL', getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')).rstrip('/')
+    webapp_url = f"{base_url}/dashboard?v=admin-campaigns-v9-20260716"
     from aiogram.types import WebAppInfo
     gates = repo.get_service_gates()
     deposits_open = bool(gates.get('deposits_enabled', True) and gates.get('game_transfers_enabled', True))
     deposit_toggle_label = "⛔ إيقاف إيداعات البوت وiChancy" if deposits_open else "✅ تفعيل إيداعات البوت وiChancy"
     return InlineKeyboardMarkup(inline_keyboard=[
+        [premium_button(text="🖌️ محرر الأزرار", url=f"{base_url}/button-editor")],
         [premium_button(text="📈 فتح لوحة التحكم المتقدمة", web_app=WebAppInfo(url=webapp_url))],
         [
             premium_button(text="🔍 إدارة المستخدمين", callback_data="adm_users_menu"),

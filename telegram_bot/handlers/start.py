@@ -4,7 +4,7 @@ import html
 import logging
 import re
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, ReactionTypeEmoji, WebAppInfo
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, ReactionTypeEmoji, WebAppInfo
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command, CommandObject
@@ -17,6 +17,7 @@ from telegram_bot.keyboards.inline import (
     get_captcha_keyboard,
     get_captcha_revealed_keyboard,
 )
+from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 from telegram_bot.middlewares.terms_check import (
     get_terms_text,
     is_force_subscribed,

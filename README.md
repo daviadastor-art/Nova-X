@@ -12,7 +12,7 @@
 - إهداء رصيد بين اللاعبين.
 - Mini App Dashboard.
 - قاعدة بيانات PostgreSQL عبر Neon.
-- تشغيل على Render Web Service بنظام Webhook.
+- تشغيل على Render أو Railway كخدمة ويب بنظام Webhook.
 
 ---
 
@@ -136,6 +136,10 @@ CAESAR-XXXXXXXX
 - تفعيل/إيقاف الإحالات.
 - قبول/رفض الإيداعات والسحوبات.
 
+يتضمن رابط **محرر الأزرار** من لوحة الأدمن واجهة ويب لتخصيص تسميات وألوان وترتيب قوائم الأزرار. لا يغيّر المحرر وظائف الأزرار، وتبقى لوحات قبول/رفض العمليات مستثناة. يتطلب تهيئة `BUTTON_EDITOR_PASSWORD` و`BUTTON_EDITOR_SESSION_SECRET` كأسرار في الاستضافة؛ لا تحفظهما في Git. تعرض Telegram ألواناً محدودة لأزرار Inline فقط ولا تسمح بتحديد حجم الزر أو الخط.
+
+للنشر على Railway، راجع [دليل النشر على Railway](RAILWAY_DEPLOY.md) لمعرفة رابط المحرر ومتغيرات البيئة المطلوبة.
+
 ---
 
 ## هيكل المشروع
@@ -185,7 +189,7 @@ pip install -r requirements.txt
 python telegram_bot/main.py
 ```
 
-ملاحظة: التشغيل الحالي مبني على Webhook/Web Service، لذلك الاختبار الكامل يحتاج رابطاً عاماً مثل Render.
+ملاحظة: التشغيل الحالي مبني على Webhook/Web Service، لذلك الاختبار الكامل يحتاج رابطاً عاماً مثل Render أو Railway.
 
 ---
 
@@ -210,6 +214,10 @@ Start Command: python telegram_bot/main.py
 ```env
 RENDER_EXTERNAL_URL=https://your-service-name.onrender.com
 ```
+
+## النشر على Railway
+
+راجع [RAILWAY_DEPLOY.md](RAILWAY_DEPLOY.md) للحصول على دومين الخدمة ورابط محرر الأزرار وإعداد الأسرار المطلوبة.
 
 ---
 

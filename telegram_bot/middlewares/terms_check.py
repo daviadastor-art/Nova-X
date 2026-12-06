@@ -3,7 +3,7 @@ import html
 import logging
 import time
 from aiogram import BaseMiddleware
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup
+from aiogram.types import Message, CallbackQuery
 from typing import Callable, Dict, Any, Awaitable
 import database.repository as repo
 from config import settings
@@ -16,6 +16,7 @@ from telegram_bot.middlewares.captcha import (
     verify_captcha,
     regenerate_captcha,
 )
+from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 
 logger = logging.getLogger(__name__)
 

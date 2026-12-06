@@ -9,6 +9,8 @@ load_dotenv()
 BOT_TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
 ADMIN_ID = os.getenv('ADMIN_TELEGRAM_ID')
 ADMIN_IDS = os.getenv('ADMIN_IDS', ADMIN_ID or '')
+BUTTON_EDITOR_PASSWORD = os.getenv('BUTTON_EDITOR_PASSWORD', '')
+BUTTON_EDITOR_SESSION_SECRET = os.getenv('BUTTON_EDITOR_SESSION_SECRET', '')
 
 # Channels Configuration for manual deposits and withdrawals
 DEPOSIT_CHANNEL_ID = os.getenv('DEPOSIT_CHANNEL_ID')
@@ -57,6 +59,14 @@ ROBERT_VIP_BET_URL = os.getenv('ROBERT_VIP_BET_URL', 'https://robert.vip/dashboa
 ROBERT_VIP_PREDICTIONS_URL = os.getenv('ROBERT_VIP_PREDICTIONS_URL', 'https://robert.vip/dashboard/prediction-packages')
 
 RENDER_EXTERNAL_URL = os.getenv('RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')
+_railway_domain = os.getenv('RAILWAY_PUBLIC_DOMAIN', '').strip().rstrip('/')
+if _railway_domain and not _railway_domain.startswith(('http://', 'https://')):
+    _railway_domain = f'https://{_railway_domain}'
+PUBLIC_APP_URL = (
+    os.getenv('PUBLIC_APP_URL', '').strip().rstrip('/')
+    or _railway_domain
+    or RENDER_EXTERNAL_URL.rstrip('/')
+)
 
 # Database Configuration
 DATABASE_URL = os.getenv('DATABASE_URL')

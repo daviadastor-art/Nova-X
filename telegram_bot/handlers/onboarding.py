@@ -19,12 +19,13 @@ import string
 from aiogram import Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, Message
 
 import database.repository as repo
 from ichancy_api.client import ichancy_api_client
 from telegram_bot.handlers.start import send_log_message
 from telegram_bot.keyboards.premium import PREMIUM_EMOJI, premium_button
+from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 
 router = Router()
 logger = logging.getLogger(__name__)

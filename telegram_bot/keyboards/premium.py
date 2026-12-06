@@ -9,6 +9,12 @@ from __future__ import annotations
 import os
 import re
 from aiogram.types import InlineKeyboardButton
+from telegram_bot.button_editor import (
+    get_button_override,
+    register_button,
+    button_key,
+    callback_has_dynamic_payload,
+)
 
 # Telegram only renders button custom icons for eligible bot accounts. Keep
 # the familiar visible emoji by default; enable premium-only mode explicitly
@@ -208,9 +214,26 @@ def _button_style(text: object, kwargs: dict) -> str:
 
 def premium_button(*, text: str, **kwargs):
     """Build a button with a premium icon when Telegram/aiogram supports it."""
+    base_key, callback = button_key(
+        callback=kwargs.get("callback_data"),
+        url=kwargs.get("url"),
+        web_app=kwargs.get("web_app"),
+    )
+    base_text = str(text)
+    base_style = _button_style(text, kwargs)
+    register_button(
+        base_key,
+        base_text,
+        base_style,
+        text_editable=not callback_has_dynamic_payload(callback),
+    )
+    override = get_button_override(base_key)
+    if "text" in override:
+        text = override["text"]
+        kwargs.pop("icon_custom_emoji_id", None)
     requested_icon = kwargs.pop("icon_custom_emoji_id", None) or _icon_for_text(text)
     icon_id = requested_icon if CUSTOM_EMOJI_BUTTONS_ENABLED else None
-    kwargs["style"] = _button_style(text, kwargs)
+    kwargs["style"] = override.get("style", base_style)
     if icon_id:
         try:
             # Keep the old visible emoji on these two game actions; Telegram

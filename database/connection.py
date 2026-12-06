@@ -909,6 +909,15 @@ class DatabaseManager:
         ON CONFLICT (id) DO NOTHING;
         """
 
+        button_editor_settings_table = """
+        CREATE TABLE IF NOT EXISTS button_editor_settings (
+            id SMALLINT PRIMARY KEY CHECK (id = 1),
+            config_json TEXT NOT NULL DEFAULT '{}',
+            updated_by VARCHAR(50),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+
         update_game_bonus_defaults = """
         UPDATE bot_settings
         SET game_bonus_enabled = COALESCE(game_bonus_enabled, TRUE),
@@ -926,6 +935,7 @@ class DatabaseManager:
             gift_campaign_codes_table,
             gift_campaign_redemptions_table,
             bot_settings_table,
+            button_editor_settings_table,
             referral_commissions_table,
             bonus_rules_table,
             alter_bonus_rules_first_deposit,

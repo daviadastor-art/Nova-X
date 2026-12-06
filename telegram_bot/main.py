@@ -47,6 +47,7 @@ from telegram_bot.middlewares.terms_check import TermsCheckMiddleware, invalidat
 from telegram_bot.middlewares.performance import SlowUpdateMiddleware
 from telegram_bot.handlers import start, menu, admin, onboarding
 from telegram_bot import leaderboard as lb_engine
+from telegram_bot import button_editor
 from telegram_bot.backup import run_backup_and_send
 from ichancy_api.client import ichancy_api_client
 import database.repository as repo
@@ -785,6 +786,9 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot):
     except Exception as e:
         logger.critical(f"FATAL Failed to connect to database: {e}")
         return  # منترك on_startup يخلص، والصحة تعمل، المشكلة بلوغات
+
+    await asyncio.to_thread(button_editor.load_config_from_db)
+    await asyncio.to_thread(button_editor.seed_common_catalog)
 
     if not routers_registered:
         dispatcher.update.outer_middleware(SlowUpdateMiddleware())
@@ -3725,6 +3729,7 @@ def main():
     app.router.add_post("/oxapay/webhook", oxapay_webhook_handler)
     # 🌟 مسارات Mini App
     app.router.add_get("/dashboard", serve_dashboard_html)
+    button_editor.add_routes(app, WEBAPP_DIR)
     app.router.add_get("/user-app", serve_user_app_html)
     app.router.add_get("/user-app-pingo", serve_user_app_pingo_html)
     app.router.add_get("/wheel", serve_wheel_html)

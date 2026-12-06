@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from datetime import datetime
 from contextlib import suppress
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo, FSInputFile, InputMediaPhoto
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, WebAppInfo, FSInputFile, InputMediaPhoto
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from config import settings
@@ -27,6 +27,7 @@ from telegram_bot.keyboards.inline import (
     get_prediction_cards_list_keyboard,
     get_wheel_url,
 )
+from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 
 router = Router()
 logger = logging.getLogger(__name__)

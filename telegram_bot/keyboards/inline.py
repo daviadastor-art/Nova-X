@@ -1,7 +1,8 @@
 from telegram_bot.keyboards.premium import premium_button, PREMIUM_EMOJI
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import InlineKeyboardButton, WebAppInfo
 from config import settings
 import database.repository as repo
+from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 
 
 def get_terms_keyboard():

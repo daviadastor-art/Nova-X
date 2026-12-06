@@ -23,6 +23,8 @@
 | المتغير | الوصف | مثال للقيمة |
 |---|---|---|
 | `ADMIN_IDS` | عدة مشرفين مفصولين بفواصل | `987654321,111222333,444555666` |
+| `BUTTON_EDITOR_PASSWORD` | كلمة مرور منفصلة لمحرر الأزرار (12 محرفاً على الأقل؛ احفظها كـ Secret) | (سرّ قوي تختاره) |
+| `BUTTON_EDITOR_SESSION_SECRET` | مفتاح جلسات عشوائي لا يقل عن 32 محرفاً؛ لا تشاركه ولا تضعه في Git | (سرّ عشوائي طويل) |
 | `RENDER_EXTERNAL_URL` | رابط خدمة Render العام | `https://ichancy100.onrender.com` |
 | `AGENT_ID` | Agent ID (غالباً نفس PARENT_ID) | `12345` |
 | `ICHANCY_AGENT_BASE_URL` | رابط لوحة الوكيل | `https://agents.ichancy100.com` |

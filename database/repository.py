@@ -1138,21 +1138,22 @@ def reserve_game_deposit_atomic(telegram_id, amount, player_id):
         conn = DatabaseManager.get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            "SELECT bot_balance, cashback_pending_balance, checkin_pending_balance FROM users WHERE telegram_id = %s FOR UPDATE",
+            "SELECT bot_balance, cashback_pending_balance, checkin_pending_balance, promo_pending_balance FROM users WHERE telegram_id = %s FOR UPDATE",
             (tid,)
         )
         row = cursor.fetchone()
         if not row:
             conn.rollback(); return {'success': False, 'reason': 'not_found', 'message': 'User not found'}
         old_balance = int(row[0] or 0)
-        cashback_amount, checkin_amount = int(row[1] or 0), int(row[2] or 0)
+        cashback_amount, checkin_amount, promo_amount = int(row[1] or 0), int(row[2] or 0), int(row[3] or 0)
         bonus_amount = calculate_game_bonus_for_deposit(cash_amount)
-        total_to_game = cash_amount + bonus_amount + cashback_amount + checkin_amount
+        total_to_game = cash_amount + bonus_amount + cashback_amount + checkin_amount + promo_amount
         cursor.execute(
             """UPDATE users
                SET bot_balance = COALESCE(bot_balance, 0) - %s,
                    cashback_pending_balance = 0,
-                   checkin_pending_balance = 0
+                   checkin_pending_balance = 0,
+                   promo_pending_balance = 0
              WHERE telegram_id = %s AND COALESCE(bot_balance, 0) >= %s
              RETURNING bot_balance""",
             (cash_amount, tid, cash_amount)
@@ -1165,12 +1166,12 @@ def reserve_game_deposit_atomic(telegram_id, amount, player_id):
             """INSERT INTO transactions
                (user_telegram_id, type, payment_method, amount, transfer_number, status,
                 original_amount, original_currency, converted_amount_syp, external_ref,
-                cashback_amount_syp, checkin_amount_syp)
-               VALUES (%s, 'deposit_to_game', 'game', %s, %s, 'pending', %s, 'cash_syp', %s, %s, %s, %s)
+                cashback_amount_syp, checkin_amount_syp, promo_amount_syp)
+               VALUES (%s, 'deposit_to_game', 'game', %s, %s, 'pending', %s, 'cash_syp', %s, %s, %s, %s, %s)
                RETURNING id""",
             (tid, total_to_game,
-             f'Game deposit for player {player_id} | cash={cash_amount} | real_bonus={bonus_amount} | cashback={cashback_amount} | checkin={checkin_amount} | total={total_to_game}',
-             cash_amount, bonus_amount, '', cashback_amount, checkin_amount)
+             f'Game deposit for player {player_id} | cash={cash_amount} | real_bonus={bonus_amount} | cashback={cashback_amount} | checkin={checkin_amount} | promo={promo_amount} | total={total_to_game}',
+             cash_amount, bonus_amount, '', cashback_amount, checkin_amount, promo_amount)
         )
         tx_id = cursor.fetchone()[0]
         conn.commit()
@@ -1180,6 +1181,7 @@ def reserve_game_deposit_atomic(telegram_id, amount, player_id):
                 'new_bonus_base_balance': 0, 'bonus_base_consumed': 0,
                 'cash_amount': cash_amount, 'bonus_amount': bonus_amount,
                 'cashback_amount': cashback_amount, 'checkin_amount': checkin_amount,
+                'promo_amount': promo_amount,
                 'total_to_game': total_to_game, 'amount': cash_amount}
     except Exception as e:
         if conn: conn.rollback()
@@ -1279,7 +1281,7 @@ def revert_game_transaction(tx_id):
         conn = DatabaseManager.get_connection()
         cursor = conn.cursor()
         cursor.execute(
-            """SELECT user_telegram_id, type, amount, status, original_amount, converted_amount_syp, external_ref, COALESCE(cashback_amount_syp, 0), COALESCE(checkin_amount_syp, 0)
+            """SELECT user_telegram_id, type, amount, status, original_amount, converted_amount_syp, external_ref, COALESCE(cashback_amount_syp, 0), COALESCE(checkin_amount_syp, 0), COALESCE(promo_amount_syp, 0)
                FROM transactions WHERE id = %s FOR UPDATE""",
             (int(tx_id),)
         )
@@ -1288,19 +1290,20 @@ def revert_game_transaction(tx_id):
             conn.rollback()
             return False
 
-        user_telegram_id, tx_type, amount, status, original_amount, converted_amount_syp, external_ref, cashback_amount_syp, checkin_amount_syp = tx_row
+        user_telegram_id, tx_type, amount, status, original_amount, converted_amount_syp, external_ref, cashback_amount_syp, checkin_amount_syp, promo_amount_syp = tx_row
         if status == 'pending':
             if tx_type == 'deposit_to_game':
                 cash_refund = int(float(original_amount or amount or 0))
                 cashback_refund = int(float(cashback_amount_syp or 0))
                 checkin_refund = int(float(checkin_amount_syp or 0))
+                promo_refund = int(float(promo_amount_syp or 0))
                 try:
                     base_refund = int(float(external_ref or 0))
                 except Exception:
                     base_refund = 0
                 cursor.execute(
-                    "UPDATE users SET bot_balance = COALESCE(bot_balance, 0) + %s, cashback_pending_balance = COALESCE(cashback_pending_balance, 0) + %s, checkin_pending_balance = COALESCE(checkin_pending_balance, 0) + %s WHERE telegram_id = %s",
-                    (cash_refund, cashback_refund, checkin_refund, str(user_telegram_id))
+                    "UPDATE users SET bot_balance = COALESCE(bot_balance, 0) + %s, cashback_pending_balance = COALESCE(cashback_pending_balance, 0) + %s, checkin_pending_balance = COALESCE(checkin_pending_balance, 0) + %s, promo_pending_balance = COALESCE(promo_pending_balance, 0) + %s WHERE telegram_id = %s",
+                    (cash_refund, cashback_refund, checkin_refund, promo_refund, str(user_telegram_id))
                 )
             elif tx_type == 'bonus_to_game':
                 bonus_refund = int(float(amount or 0))
@@ -2018,6 +2021,107 @@ def get_gift_campaign_codes(campaign_id):
     ) or []
 
 
+def create_admin_game_code_batch(admin_id, code_count, amount, users_per_code):
+    """Create unique game-credit codes; value is reserved for the next successful game top-up."""
+    count, amount_int, uses = int(code_count), int(amount), int(users_per_code)
+    if not (1 <= count <= 100 and 1000 <= amount_int <= 10_000_000 and 1 <= uses <= 1000):
+        return {'ok': False, 'reason': 'invalid_values'}
+    total_budget = count * amount_int * uses
+    if total_budget > 1_000_000_000:
+        return {'ok': False, 'reason': 'budget_limit'}
+
+    conn = cursor = None
+    try:
+        conn = DatabaseManager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO gift_campaigns
+                (name, reward_type, code_mode, reward_amount, max_redemptions,
+                 requires_ichancy, status, starts_at, ends_at, created_by)
+            VALUES (%s, 'bonus', 'unique', %s, %s, FALSE, 'active', CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP + INTERVAL '100 years', %s)
+            RETURNING id
+            """,
+            (f'أكواد شحن اللعبة — {datetime.now(SYRIA_TZ):%Y-%m-%d %H:%M}', amount_int, count * uses, str(admin_id))
+        )
+        batch_id = int(cursor.fetchone()[0])
+        codes = []
+        for _ in range(count):
+            code = f'JUDE-PLAY-C{batch_id}-{secrets.token_hex(6).upper()}'
+            cursor.execute(
+                """INSERT INTO gift_campaign_codes
+                   (campaign_id, code, max_redemptions, redemptions_count, is_active)
+                   VALUES (%s, %s, %s, 0, TRUE)""",
+                (batch_id, code, uses)
+            )
+            codes.append(code)
+        conn.commit()
+        return {
+            'ok': True, 'batch_id': batch_id, 'codes': codes, 'amount': amount_int,
+            'code_count': count, 'users_per_code': uses, 'total_uses': count * uses,
+            'total_budget': total_budget,
+        }
+    except Exception as e:
+        if conn:
+            conn.rollback()
+        logger.error('create_admin_game_code_batch failed: %s', e)
+        return {'ok': False, 'reason': 'error'}
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            DatabaseManager.put_connection(conn)
+
+
+def get_admin_game_code_batches(limit=20):
+    return DatabaseManager.execute_query_dict(
+        """
+        SELECT c.id, c.reward_amount, c.max_redemptions, c.status, c.created_at,
+               COUNT(DISTINCT cc.id) AS code_count,
+               COUNT(DISTINCT CASE WHEN cc.redemptions_count > 0 THEN cc.id END) AS used_code_count,
+               COALESCE(SUM(cc.redemptions_count), 0) AS redeemed_count,
+               COALESCE(SUM(cc.max_redemptions - cc.redemptions_count), 0) AS remaining_uses
+        FROM gift_campaigns c
+        JOIN gift_campaign_codes cc ON cc.campaign_id = c.id
+        WHERE cc.code LIKE 'JUDE-PLAY-%%'
+        GROUP BY c.id
+        ORDER BY c.created_at DESC
+        LIMIT %s
+        """,
+        (max(1, min(int(limit), 100)),), fetch='all'
+    ) or []
+
+
+def get_admin_game_code_batch(batch_id):
+    return DatabaseManager.execute_query_dict(
+        """
+        SELECT c.id, c.reward_amount, c.max_redemptions, c.status, c.created_at,
+               COUNT(DISTINCT cc.id) AS code_count,
+               COUNT(DISTINCT CASE WHEN cc.redemptions_count > 0 THEN cc.id END) AS used_code_count,
+               COALESCE(SUM(cc.redemptions_count), 0) AS redeemed_count,
+               COALESCE(SUM(cc.max_redemptions - cc.redemptions_count), 0) AS remaining_uses
+        FROM gift_campaigns c
+        JOIN gift_campaign_codes cc ON cc.campaign_id = c.id
+        WHERE c.id = %s AND cc.code LIKE 'JUDE-PLAY-%%'
+        GROUP BY c.id
+        """,
+        (int(batch_id),), fetch='one'
+    )
+
+
+def get_admin_game_code_batch_codes(batch_id):
+    return DatabaseManager.execute_query_dict(
+        """
+        SELECT id, code, max_redemptions, redemptions_count, is_active
+        FROM gift_campaign_codes
+        WHERE campaign_id = %s AND code LIKE 'JUDE-PLAY-%%'
+        ORDER BY id ASC
+        """,
+        (int(batch_id),), fetch='all'
+    ) or []
+
+
 def get_gift_campaign_redemptions(campaign_id, limit=200):
     return DatabaseManager.execute_query_dict(
         """
@@ -2097,6 +2201,30 @@ def redeem_campaign_code(code, receiver_id):
         if requires_ichancy and not user[1]:
             conn.rollback()
             return {'found': True, 'ok': False, 'reason': 'ichancy_required', 'message': 'هذه الحملة متاحة للمستخدمين الذين لديهم حساب iChancy مرتبط.'}
+        if normalized.startswith(('JUDE-PLAY-', 'JUDE-BONUS-', 'CAESAR-BONUS-')):
+            cursor.execute(
+                """SELECT r.id FROM gift_campaign_redemptions r
+                   JOIN gift_campaign_codes cc ON cc.id=r.code_id
+                   WHERE r.user_telegram_id=%s
+                     AND (UPPER(cc.code) LIKE 'JUDE-PLAY-%%' OR UPPER(cc.code) LIKE 'JUDE-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
+                     AND r.redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+                   LIMIT 1""",
+                (receiver_tid,)
+            )
+            if cursor.fetchone():
+                conn.rollback()
+                return {'found': True, 'ok': False, 'reason': 'daily_limit', 'message': '⏳ يُسمح باستخدام كود واحد فقط كل 24 ساعة لكل معرّف تيليغرام.'}
+            cursor.execute(
+                """SELECT id FROM gifts
+                   WHERE receiver_telegram_id=%s AND sender_telegram_id LIKE 'ADMIN:%%'
+                     AND (UPPER(code) LIKE 'JUDE-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
+                     AND redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+                   LIMIT 1""",
+                (receiver_tid,)
+            )
+            if cursor.fetchone():
+                conn.rollback()
+                return {'found': True, 'ok': False, 'reason': 'daily_limit', 'message': '⏳ يُسمح باستخدام كود واحد فقط كل 24 ساعة لكل معرّف تيليغرام.'}
         cursor.execute(
             "SELECT id FROM gift_campaign_redemptions WHERE campaign_id=%s AND user_telegram_id=%s",
             (campaign_id, receiver_tid)
@@ -2126,7 +2254,15 @@ def redeem_campaign_code(code, receiver_id):
             """,
             (code_id,)
         )
-        if reward_type == 'bonus':
+        if normalized.startswith('JUDE-PLAY-'):
+            cursor.execute(
+                """UPDATE users SET promo_pending_balance=COALESCE(promo_pending_balance,0)+%s
+                   WHERE telegram_id=%s RETURNING promo_pending_balance""",
+                (amount_int, receiver_tid)
+            )
+            promo_balance = int((cursor.fetchone() or [0])[0] or 0)
+            message = f'تم تفعيل الكود وإضافة {amount_int:,} ل.س إلى رصيد أكواد مقيّد لشحن حساب اللعبة فقط؛ لا يمكن سحبه مباشرة. رصيد الأكواد المتبقي للشحن: {promo_balance:,} ل.س.'
+        elif reward_type == 'bonus':
             cursor.execute("UPDATE users SET bonus_balance=COALESCE(bonus_balance,0)+%s WHERE telegram_id=%s", (amount_int, receiver_tid))
             message = f"تمت إضافة {amount_int:,} ل.س إلى رصيد مكافآت اللعب من حملة {campaign_name}."
         else:
@@ -2223,6 +2359,20 @@ def redeem_gift(code, receiver_id):
         if not receiver_row:
             conn.rollback()
             return False, "لم يتم العثور على حسابك. الرجاء استخدام /start أولاً ثم حاول مجدداً."
+
+        if str(sender_telegram_id or '').startswith('ADMIN:') and not dedicated_receiver and is_bonus_gift:
+            cursor.execute(
+                """SELECT r.id FROM gift_campaign_redemptions r
+                   JOIN gift_campaign_codes cc ON cc.id=r.code_id
+                   WHERE r.user_telegram_id=%s
+                     AND (UPPER(cc.code) LIKE 'JUDE-PLAY-%%' OR UPPER(cc.code) LIKE 'JUDE-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
+                     AND r.redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
+                   LIMIT 1""",
+                (receiver_tid,)
+            )
+            if cursor.fetchone():
+                conn.rollback()
+                return False, "⏳ يُسمح باستخدام كود واحد فقط كل 24 ساعة لكل معرّف تيليغرام."
 
         cursor.execute(
             """

@@ -69,6 +69,7 @@ class AtomicGameBalanceUpdateTests(unittest.TestCase):
         cursor = FakeCursor([
             (500, 200),
             (800, 600, 200),
+            None,  # no pending wheel cashback for this user
         ])
         connection = FakeConnection(cursor)
 

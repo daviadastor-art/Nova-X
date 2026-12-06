@@ -209,6 +209,10 @@ class AdminStates(StatesGroup):
     wheel_edit_prize_weight = State()
     wheel_gift_user_id = State()
     wheel_gift_amount = State()
+    game_codes_count = State()
+    game_codes_amount = State()
+    game_codes_users = State()
+    game_codes_confirm = State()
 
 
 
@@ -229,6 +233,7 @@ def get_admin_keyboard():
         [premium_button(text="💳 عناوين الإيداع", callback_data="adm_payment_addresses")],
         [premium_button(text=deposit_toggle_label, callback_data="adm_toggle_all_deposits")],
         [premium_button(text="📣 إرسال رسالة للمستخدمين", callback_data="adm_broadcast")],
+        [premium_button(text="🎟️ إنشاء أكواد", callback_data="adm_game_codes_create"), premium_button(text="📊 حالة الأكواد", callback_data="adm_game_codes_status")],
         [premium_button(text="🗄️ نسخ احتياطي", callback_data="adm_backup_menu")],
         [premium_button(text="🎡 عجلة الحظ", callback_data="adm_wheel_menu")],
         [
@@ -262,6 +267,7 @@ def get_admin_dashboard_keyboard(refresh_callback="caesar_control_panel"):
         ],
         [premium_button(text=deposit_toggle_label, callback_data="adm_toggle_all_deposits")],
         [premium_button(text="📣 إرسال رسالة للمستخدمين", callback_data="adm_broadcast")],
+        [premium_button(text="🎟️ إنشاء أكواد", callback_data="adm_game_codes_create"), premium_button(text="📊 حالة الأكواد", callback_data="adm_game_codes_status")],
         [premium_button(text="🗄️ نسخ احتياطي", callback_data="adm_backup_menu")],
         [premium_button(text="🎡 عجلة الحظ", callback_data="adm_wheel_menu")],
         [
@@ -689,7 +695,8 @@ async def adm_reset_my_test_balance_callback(callback: CallbackQuery):
     tid = str(callback.from_user.id)
     try:
         await asyncio.to_thread(DatabaseManager.execute_query, """UPDATE users
-               SET bot_balance = 0, bonus_balance = 0, game_bonus_amount = 0, bonus_base_balance = 0
+               SET bot_balance = 0, bonus_balance = 0, game_bonus_amount = 0, bonus_base_balance = 0,
+                   promo_pending_balance = 0
                WHERE telegram_id = %s""",
             (tid,)
         )
@@ -759,7 +766,8 @@ async def adm_reset_all_db_execute(callback: CallbackQuery):
                 vip_tier = 0,
                 affiliate_balance = 0,
                 cashback_pending_balance = 0,
-                checkin_pending_balance = 0;
+                checkin_pending_balance = 0,
+                promo_pending_balance = 0;
         """)
         # 2) تفريغ جميع جداول الحركات والمعاملات والتاريخ بالكامل باستخدام TRUNCATE أو DELETE
         try:
@@ -2959,6 +2967,238 @@ async def process_bot_gift_amount(message: Message, state: FSMContext):
         f"🪙 القيمة: <code>{amount:,} SYP</code>"
     )
     await state.clear()
+
+
+_active_game_code_creations = set()
+
+
+@router.callback_query(F.data == "adm_game_codes_create")
+async def adm_game_codes_create_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    await state.clear()
+    await safe_edit_text(
+        callback.message,
+        "🎟️ <b>إنشاء دفعة أكواد لشحن اللعبة</b>\n\nكم كوداً تريد إنشاءه؟\nالعدد المسموح: <code>1–100</code>.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text="⛔ إلغاء", callback_data="adm_game_codes_cancel")]]),
+        parse_mode="HTML",
+    )
+    await state.set_state(AdminStates.game_codes_count)
+    await safe_answer_callback(callback)
+
+
+def _admin_code_number(raw, minimum, maximum):
+    value = int(str(raw or '').strip().replace(',', '').replace('٬', ''))
+    if value < minimum or value > maximum:
+        raise ValueError
+    return value
+
+
+@router.message(AdminStates.game_codes_count)
+async def admin_game_codes_count_message(message: Message, state: FSMContext):
+    if not await ensure_admin_message(message, state):
+        return
+    try:
+        count = _admin_code_number(message.text, 1, 100)
+    except (ValueError, TypeError):
+        await message.answer("⚠️ أدخل عدداً صحيحاً بين <code>1</code> و<code>100</code>.", parse_mode="HTML")
+        return
+    await state.update_data(game_codes_count=count)
+    await message.answer(
+        f"✅ العدد: <b>{count}</b> كود.\n\nأدخل قيمة كل كود بالليرة السورية الجديدة (من <code>1,000</code> إلى <code>10,000,000</code>).",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text="⛔ إلغاء", callback_data="adm_game_codes_cancel")]]),
+        parse_mode="HTML",
+    )
+    await state.set_state(AdminStates.game_codes_amount)
+
+
+@router.message(AdminStates.game_codes_amount)
+async def admin_game_codes_amount_message(message: Message, state: FSMContext):
+    if not await ensure_admin_message(message, state):
+        return
+    try:
+        amount = _admin_code_number(message.text, 1000, 10_000_000)
+    except (ValueError, TypeError):
+        await message.answer("⚠️ أدخل قيمة صحيحة بين <code>1,000</code> و<code>10,000,000</code>.", parse_mode="HTML")
+        return
+    await state.update_data(game_codes_amount=amount)
+    await message.answer(
+        f"✅ قيمة كل كود: <b>{amount:,} ل.س جديدة</b>.\n\nلكم شخصاً يكون كل كود صالحاً؟ أدخل عدداً بين <code>1</code> و<code>1,000</code>.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text="⛔ إلغاء", callback_data="adm_game_codes_cancel")]]),
+        parse_mode="HTML",
+    )
+    await state.set_state(AdminStates.game_codes_users)
+
+
+@router.message(AdminStates.game_codes_users)
+async def admin_game_codes_users_message(message: Message, state: FSMContext):
+    if not await ensure_admin_message(message, state):
+        return
+    try:
+        uses = _admin_code_number(message.text, 1, 1000)
+    except (ValueError, TypeError):
+        await message.answer("⚠️ أدخل عدداً صحيحاً بين <code>1</code> و<code>1,000</code>.", parse_mode="HTML")
+        return
+    data = await state.get_data()
+    count, amount = int(data.get('game_codes_count') or 0), int(data.get('game_codes_amount') or 0)
+    total = count * amount * uses
+    if not count or not amount or total > 1_000_000_000:
+        await message.answer("⛔ مجموع الالتزام لهذه الدفعة يتجاوز الحد الآمن وهو <code>1,000,000,000</code> ل.س. ابدأ دفعة أصغر.", parse_mode="HTML")
+        await state.clear()
+        return
+    await state.update_data(game_codes_users=uses)
+    await message.answer(
+        "🧾 <b>مراجعة الدفعة قبل الإنشاء</b>\n\n"
+        f"🎟️ عدد الأكواد الفريدة: <code>{count}</code>\n"
+        f"🪙 قيمة كل استخدام: <code>{amount:,} ل.س جديدة</code>\n"
+        f"👥 صلاحية كل كود: <code>{uses}</code> أشخاص\n"
+        f"🔁 أقصى عدد استخدامات: <code>{count * uses:,}</code>\n"
+        f"💰 أقصى التزام إجمالي: <code>{total:,} ل.س جديدة</code>\n\n"
+        "كل مستفيد يحصل على رصيد مخصص لشحن اللعبة فقط، ولا يمكن سحبه مباشرة. يُسمح لكل معرّف تيليغرام باسترداد كود واحد كل 24 ساعة.\n\nهل تؤكد إنشاء الأكواد؟",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="✅ تأكيد وإنشاء الأكواد", callback_data="adm_game_codes_confirm")],
+            [premium_button(text="⛔ إلغاء", callback_data="adm_game_codes_cancel")],
+        ]),
+        parse_mode="HTML",
+    )
+    await state.set_state(AdminStates.game_codes_confirm)
+
+
+@router.callback_query(F.data == "adm_game_codes_confirm")
+async def admin_game_codes_confirm_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    admin_key = str(callback.from_user.id)
+    if admin_key in _active_game_code_creations:
+        await safe_answer_callback(callback, "⏳ جارٍ إنشاء هذه الدفعة بالفعل.", show_alert=True)
+        return
+    _active_game_code_creations.add(admin_key)
+    try:
+        if await state.get_state() != AdminStates.game_codes_confirm.state:
+            await safe_answer_callback(callback, "انتهت صلاحية التأكيد؛ ابدأ إنشاء الدفعة من جديد.", show_alert=True)
+            return
+        data = await state.get_data()
+        count = int(data.get('game_codes_count') or 0)
+        amount = int(data.get('game_codes_amount') or 0)
+        uses = int(data.get('game_codes_users') or 0)
+        await state.clear()
+        result = await asyncio.to_thread(repo.create_admin_game_code_batch, callback.from_user.id, count, amount, uses)
+        if not result.get('ok'):
+            reason = "مجموع المبالغ تجاوز الحد الآمن." if result.get('reason') == 'budget_limit' else "تعذّر إنشاء الدفعة؛ تحقق من القيم وحاول مجدداً."
+            await safe_edit_text(callback.message, f"⛔ <b>لم يتم إنشاء الأكواد</b>\n\n{reason}", parse_mode="HTML")
+            return
+        await safe_edit_text(
+            callback.message,
+            "✅ <b>تم إنشاء دفعة الأكواد بنجاح</b>\n\n"
+            f"📦 الدفعة: <code>#{result['batch_id']}</code>\n"
+            f"🎟️ عدد الأكواد: <code>{result['code_count']}</code>\n"
+            f"🪙 قيمة كل استخدام: <code>{result['amount']:,} ل.س جديدة</code>\n"
+            f"👥 المستخدمون المسموحون لكل كود: <code>{result['users_per_code']}</code>\n"
+            f"💰 أقصى التزام: <code>{result['total_budget']:,} ل.س جديدة</code>\n\n"
+            "📋 <b>الأكواد ستصل برسائل مرتبة وقابلة للنسخ أدناه.</b>\n\n"
+            "⚠️ احفظ الأكواد وشاركها مع المستفيدين فقط. الرصيد الناتج عنها يُضاف فور الاسترداد إلى رصيد مخصص لشحن اللعبة، ولا يدخل في رصيد السحب.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [premium_button(text="📊 متابعة حالة الأكواد", callback_data="adm_game_codes_status")],
+                [premium_button(text="🎟️ إنشاء دفعة أخرى", callback_data="adm_game_codes_create")],
+                [premium_button(text="🏡 لوحة التحكم", callback_data="caesar_control_panel")],
+            ]),
+            parse_mode="HTML",
+        )
+        codes = result['codes']
+        for offset in range(0, len(codes), 40):
+            chunk = codes[offset:offset + 40]
+            first, last = offset + 1, offset + len(chunk)
+            codes_text = "\n".join(f"<code>{code}</code>" for code in chunk)
+            await callback.message.answer(
+                f"📋 <b>أكواد الدفعة #{result['batch_id']} — {first} إلى {last} من {len(codes)}</b>\n\n{codes_text}",
+                parse_mode="HTML",
+            )
+    finally:
+        _active_game_code_creations.discard(admin_key)
+
+
+@router.callback_query(F.data == "adm_game_codes_cancel")
+async def admin_game_codes_cancel_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    await state.clear()
+    await safe_edit_text(callback.message, "تم إلغاء إنشاء الأكواد.", reply_markup=get_admin_dashboard_keyboard(), parse_mode="HTML")
+    await safe_answer_callback(callback)
+
+
+def _admin_game_code_batch_keyboard(batches):
+    rows = []
+    for batch in batches:
+        batch_id = int(batch['id'])
+        label = f"دفعة #{batch_id} · {batch['used_code_count']}/{batch['code_count']} أكواد · {batch['redeemed_count']} استخدام"
+        rows.append([premium_button(text=label[:60], callback_data=f"adm_game_codes_batch_{batch_id}_0")])
+    rows.append([premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data == "adm_game_codes_status")
+async def admin_game_codes_status_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    batches = await asyncio.to_thread(repo.get_admin_game_code_batches, 20)
+    if not batches:
+        await safe_edit_text(
+            callback.message,
+            "📊 <b>حالة الأكواد</b>\n\nما في دفعات أكواد منشأة لحد الآن.",
+            reply_markup=_admin_game_code_batch_keyboard([]), parse_mode="HTML",
+        )
+    else:
+        await safe_edit_text(
+            callback.message,
+            "📊 <b>حالة دفعات الأكواد</b>\n\nاختر دفعة لعرض عدد الأكواد المستخدمة والاستخدامات المتبقية لكل كود:",
+            reply_markup=_admin_game_code_batch_keyboard(batches), parse_mode="HTML",
+        )
+    await safe_answer_callback(callback)
+
+
+async def _show_admin_game_code_batch(callback: CallbackQuery, batch_id: int, page: int):
+    batch = await asyncio.to_thread(repo.get_admin_game_code_batch, batch_id)
+    if not batch:
+        await safe_answer_callback(callback, "لم يتم العثور على دفعة الأكواد.", show_alert=True)
+        return
+    codes = await asyncio.to_thread(repo.get_admin_game_code_batch_codes, batch_id)
+    page_size = 12
+    page_count = max(1, (len(codes) + page_size - 1) // page_size)
+    page = max(0, min(page, page_count - 1))
+    displayed = codes[page * page_size:(page + 1) * page_size]
+    lines = [
+        f"📦 <b>دفعة الأكواد #{batch_id}</b>",
+        f"🪙 قيمة الاستخدام: <code>{int(batch['reward_amount']):,} ل.س جديدة</code>",
+        f"🎟️ أكواد مستخدمة: <code>{batch['used_code_count']}/{batch['code_count']}</code>",
+        f"👥 إجمالي المستفيدين/الاستخدامات: <code>{batch['redeemed_count']}</code>",
+        f"🔁 استخدامات متبقية: <code>{batch['remaining_uses']}</code>",
+        f"📌 الحالة: <code>{html.escape(str(batch['status']))}</code>",
+        f"\n<b>تفاصيل الأكواد — صفحة {page + 1}/{page_count}:</b>",
+    ]
+    for item in displayed:
+        lines.append(
+            f"• <code>{html.escape(str(item['code']))}</code> — "
+            f"<b>{int(item['redemptions_count'])}/{int(item['max_redemptions'])}</b> استخدام"
+        )
+    rows = []
+    nav = []
+    if page > 0:
+        nav.append(premium_button(text="⬅️ السابق", callback_data=f"adm_game_codes_batch_{batch_id}_{page - 1}"))
+    if page + 1 < page_count:
+        nav.append(premium_button(text="التالي ➡️", callback_data=f"adm_game_codes_batch_{batch_id}_{page + 1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([premium_button(text="↩️ كل الدفعات", callback_data="adm_game_codes_status")])
+    await safe_edit_text(callback.message, "\n".join(lines), reply_markup=InlineKeyboardMarkup(inline_keyboard=rows), parse_mode="HTML")
+    await safe_answer_callback(callback)
+
+
+@router.callback_query(F.data.regexp(r"^adm_game_codes_batch_\d+_\d+$"))
+async def admin_game_codes_batch_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    _, _, _, _, batch_id, page = callback.data.split("_")
+    await _show_admin_game_code_batch(callback, int(batch_id), int(page))
 
 
 # ================================================================

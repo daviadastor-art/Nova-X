@@ -324,6 +324,7 @@ class DatabaseManager:
             "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS expected_crypto_amount NUMERIC(30, 12);",
             "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS payment_tx_hash VARCHAR(255);",
             "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS payment_callback JSONB;",
+            "ALTER TABLE transactions ADD COLUMN IF NOT EXISTS promo_amount_syp BIGINT DEFAULT 0;",
         ]
 
         gifts_table = """
@@ -380,6 +381,7 @@ class DatabaseManager:
             UNIQUE(campaign_id, user_telegram_id)
         );
         """
+        gift_campaign_redemptions_user_time_index = "CREATE INDEX IF NOT EXISTS idx_gift_campaign_redemptions_user_time ON gift_campaign_redemptions (user_telegram_id, redeemed_at DESC);"
 
         bot_settings_table = """
         CREATE TABLE IF NOT EXISTS bot_settings (
@@ -690,6 +692,8 @@ class DatabaseManager:
         alter_users_cashback_pending_balance = "ALTER TABLE users ADD COLUMN IF NOT EXISTS cashback_pending_balance BIGINT DEFAULT 0;"
         # مكافأة حضور مستحقة تنتظر أول شحن لعبة ناجح
         alter_users_checkin_pending_balance = "ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_pending_balance BIGINT DEFAULT 0;"
+        # قيمة الأكواد المقيّدة، لا تدخل في الرصيد النقدي القابل للسحب.
+        alter_users_promo_pending_balance = "ALTER TABLE users ADD COLUMN IF NOT EXISTS promo_pending_balance BIGINT DEFAULT 0;"
         
         # 🆕 (Update 14 Fix) ALTER TABLE لإضافة أعمدة شروط المكافآت لجدول موجود
         alter_feat_bonus_min = "ALTER TABLE user_features_settings ADD COLUMN IF NOT EXISTS bonus_min_transfer BIGINT DEFAULT 20000;"
@@ -950,6 +954,7 @@ class DatabaseManager:
             gift_campaigns_table,
             gift_campaign_codes_table,
             gift_campaign_redemptions_table,
+            gift_campaign_redemptions_user_time_index,
             bot_settings_table,
             button_editor_settings_table,
             referral_commissions_table,
@@ -994,6 +999,7 @@ class DatabaseManager:
             alter_users_affiliate_balance,
             alter_users_cashback_pending_balance,
             alter_users_checkin_pending_balance,
+            alter_users_promo_pending_balance,
             alter_feat_bonus_min,
             alter_feat_bonus_threshold,
             alter_feat_bonus_days,

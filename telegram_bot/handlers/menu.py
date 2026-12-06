@@ -685,6 +685,7 @@ async def deposit_to_player_game(
         bonus_amount = int(reserve.get('bonus_amount') or 0)
         cashback_amount = int(reserve.get('cashback_amount') or 0)
         checkin_amount = int(reserve.get('checkin_amount') or 0)
+        promo_amount = int(reserve.get('promo_amount') or 0)
         total_to_game = int(reserve.get('total_to_game') or cash_amount)
 
         # 🔐 الخطوة 2: iChancy يستخدم الليرة السورية الجديدة بنفس وحدة البوت (1=1).
@@ -707,6 +708,7 @@ async def deposit_to_player_game(
                     f"🕹️ حساب اللعبة: {player_id}\n"
                     f"🪙 المبلغ النقدي: {cash_amount:,} ل.س جديدة\n"
                     f"🧧 البونص المرفق: {bonus_amount:,} ل.س جديدة\n"
+                    f"🎟️ رصيد الأكواد المستخدم: {promo_amount:,} ل.س جديدة\n"
                     f"🕹️ الإجمالي المطلوب: {total_to_game:,} ل.س جديدة\n"
                     f"🚧 السبب: {error_msg}\n"
                     f"📍 المعاملة بقيت pending: <code>#{tx_id}</code>"
@@ -722,6 +724,7 @@ async def deposit_to_player_game(
                 f"🕹️ حساب اللعبة: {player_id}\n"
                 f"🪙 المبلغ النقدي: {cash_amount:,} ل.س جديدة\n"
                 f"🧧 البونص المرفق: {bonus_amount:,} ل.س جديدة\n"
+                f"🎟️ رصيد الأكواد المستخدم: {promo_amount:,} ل.س جديدة\n"
                 f"🕹️ الإجمالي للعبة: {total_to_game:,} ل.س جديدة\n"
                 f"🔻 الخطأ: {error_msg}\n"
                 f"🔁 تم إعادة الرصيد النقدي والبونص للمستخدم\n"
@@ -755,6 +758,7 @@ async def deposit_to_player_game(
             f"🕹️ حساب اللعبة: {player_id}\n"
             f"🪙 الشحن النقدي: {cash_amount:,} ل.س جديدة\n"
             f"🧧 بونص اللعب المرفق: {bonus_amount:,} ل.س جديدة\n"
+            f"🎟️ رصيد الأكواد المستخدم: {promo_amount:,} ل.س جديدة\n"
             f"💹 الإجمالي: {api_total_to_game:,} ل.س جديدة\n"
             f"🔹 الحالة: مكتمل\n"
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
@@ -766,6 +770,7 @@ async def deposit_to_player_game(
             'bonus_amount': bonus_amount,
             'cashback_amount': cashback_amount,
             'checkin_amount': checkin_amount,
+            'promo_amount': promo_amount,
             'total_to_game': api_total_to_game,
             'tx_id': tx_id,
             'bot_balance': confirmation.get('bot_balance'),
@@ -3396,7 +3401,7 @@ async def deposit_game_acc_callback(callback: CallbackQuery, state: FSMContext):
     if not user or int(user.get('bot_balance', 0)) <= 0:
         await safe_edit_text(
             callback.message,
-            "⛔ <b>لا يوجد رصيد في البوت حالياً.</b>\n\nيرجى تنفيذ عملية <b>شحن رصيد</b> داخل البوت أولاً، ثم العودة لشحن حساب اللعبة.",
+            "⛔ <b>لا يوجد رصيد نقدي في البوت حالياً.</b>\n\nرصيد الأكواد إن وُجد محفوظ لشحن اللعبة ولا يمكن استخدامه كسحب نقدي. لتنفيذ شحن اللعبة، يلزم أولاً وجود رصيد نقدي كافٍ في البوت.",
             reply_markup=get_user_menu_keyboard(callback.from_user.id),
             parse_mode="HTML"
         )
@@ -3406,6 +3411,7 @@ async def deposit_game_acc_callback(callback: CallbackQuery, state: FSMContext):
     bot_settings = await asyncio.to_thread(repo.get_bot_settings)
     game_min_deposit = int(bot_settings.get('game_min_deposit_syp') or 20000)
     bot_balance = int(safe_balance(user))
+    promo_pending = int(user.get('promo_pending_balance') or 0)
     cached_game_balance = await asyncio.to_thread(repo.get_user_game_balance, telegram_id)
 
     if bot_balance < game_min_deposit:
@@ -3426,6 +3432,7 @@ async def deposit_game_acc_callback(callback: CallbackQuery, state: FSMContext):
     text = (
         f"📨 <b>شحن حساب اللعبة (iChancy)</b>\n\n"
         f"🔷 <b>رصيدك في البوت:</b> <code>{bot_balance:,} ل.س جديدة</code>\n"
+        f"🎟️ <b>رصيد أكواد محجوز لشحن اللعبة:</b> <code>{promo_pending:,} ل.س جديدة</code>\n"
         f"🕹️ <b>رصيد اللعبة المسجل:</b> <code>{cached_game_balance:,} ل.س جديدة</code>\n"
         f"💹 <b>التحويل:</b> <code>1 ل.س جديدة = 1 ل.س جديدة</code>\n"
         f"🚧 <b>الحد الأدنى للشحن:</b> <code>{format_new(game_min_deposit)} ل.س جديدة</code>\n\n"
@@ -3469,7 +3476,8 @@ async def process_game_deposit_amount(message: Message, state: FSMContext):
     bonus_to_apply = await asyncio.to_thread(repo.calculate_game_bonus_for_deposit, amount_syp)
     cashback_pending = int(user.get('cashback_pending_balance') or 0)
     checkin_pending = int(user.get('checkin_pending_balance') or 0)
-    total_new = amount_syp + bonus_to_apply + cashback_pending + checkin_pending
+    promo_pending = int(user.get('promo_pending_balance') or 0)
+    total_new = amount_syp + bonus_to_apply + cashback_pending + checkin_pending + promo_pending
     data = await state.get_data()
     await state.update_data(
         game_deposit_syp=amount_syp,
@@ -3478,6 +3486,7 @@ async def process_game_deposit_amount(message: Message, state: FSMContext):
         game_deposit_bonus=bonus_to_apply,
         game_deposit_cashback=cashback_pending,
         game_deposit_checkin=checkin_pending,
+        game_deposit_promo=promo_pending,
         game_deposit_cached_balance=int(data.get('game_deposit_cached_balance') or await asyncio.to_thread(repo.get_user_game_balance, telegram_id)),
     )
 
@@ -3492,6 +3501,7 @@ async def process_game_deposit_amount(message: Message, state: FSMContext):
         f"💹 شحن من رصيدك: <code>{format_new(amount_syp)} ل.س جديدة</code> → <code>{format_new(amount_nsp)} ل.س جديدة</code>\n"
         f"{bonus_line}"
         f"🕹️ الإجمالي الذي سيصل للعبة: <code>{format_new(total_new)} ل.س جديدة</code>\n"
+        f"🎟️ رصيد الأكواد المضاف للشحنة: <code>{format_new(promo_pending)} ل.س جديدة</code>\n"
         f"📈 التحويل: 1 ل.س جديدة = 1 ل.س جديدة\n"
         f"🔷 رصيدك النقدي بعد العملية: <code>{int(safe_balance(user)) - amount_syp:,} ل.س جديدة</code>\n"
         f"💰 المبلغ المدفوع من رصيد البوت: <code>{amount_syp:,} ل.س جديدة</code>\n\n"
@@ -3543,13 +3553,16 @@ async def confirm_game_deposit_callback(callback: CallbackQuery, state: FSMConte
         new_game = int(result.get('game_balance') or 0)
         cash_amount = int(result.get('cash_amount') or amount_syp) if isinstance(result, dict) else int(amount_syp)
         bonus_amount = int(result.get('bonus_amount') or 0) if isinstance(result, dict) else 0
+        promo_amount = int(result.get('promo_amount') or 0) if isinstance(result, dict) else 0
         total_to_game = int(result.get('total_to_game') or data['game_deposit_nsp']) if isinstance(result, dict) else int(data['game_deposit_nsp'])
         bonus_success_line = f"🧧 بونص اللعب المرفق: <code>{bonus_amount:,} ل.س جديدة</code>\n" if bonus_amount > 0 else ""
+        promo_success_line = f"🎟️ رصيد الأكواد المستخدم: <code>{promo_amount:,} ل.س جديدة</code>\n" if promo_amount > 0 else ""
         await safe_edit_text(
             callback.message,
             f"✅ <b>تم شحن حساب اللعبة بنجاح</b>\n\nهاي تفاصيل العملية ورصيدك بعد الشحن:\n\n"
             f"💹 من رصيدك: <code>{cash_amount:,} ل.س جديدة</code> → <code>{cash_amount:,} ل.س جديدة</code>\n"
             f"{bonus_success_line}"
+            f"{promo_success_line}"
             f"🕹️ الإجمالي الذي وصل إلى iChancy: <code>{total_to_game:,} ل.س جديدة</code>\n"
             f"🔷 رصيد البوت الآن: {_fmt_syp_dual(safe_balance(user))}\n"
             f"🧧 بونص اللعب النشط داخل اللعبة: <code>{int(user.get('game_bonus_amount') or 0):,} ل.س جديدة</code>\n"
@@ -3908,7 +3921,7 @@ async def gift_redeem_callback(callback: CallbackQuery, state: FSMContext):
         return
     await safe_edit_text(
         callback.message,
-        "🎟️ <b>استرداد كود هدية</b>\n\nأرسل الآن كود الهدية الذي تريد استرداده:",
+        "🎟️ <b>استرداد كود هدية</b>\n\nأرسل الآن الكود الذي تريد استرداده. يُسمح باستخدام كود واحد كل 24 ساعة لكل معرّف تيليغرام. أكواد شحن اللعبة تُضاف فوراً لرصيد مقيّد ولا يمكن سحبها مباشرة:",
         parse_mode="HTML"
     )
     await state.set_state(BotStates.entering_gift_code_to_redeem)
@@ -3931,8 +3944,13 @@ async def process_gift_redeem(message: Message, state: FSMContext):
             gift_data = await asyncio.to_thread(repo.get_gift_by_code, code) or await asyncio.to_thread(repo.get_campaign_code_info, code) or {}
             sender_id = gift_data.get('sender_telegram_id', 'Unknown')
             amount = gift_data.get('amount', 0)
-            is_bonus = (str(code).upper().startswith('JUDE-BONUS-') or str(code).upper().startswith('CAESAR-BONUS-'))
-            type_label = "🧧 بونص لعب" if is_bonus else "💳 كاش قابل للسحب"
+            normalized_code = str(code).strip().upper()
+            if normalized_code.startswith('JUDE-PLAY-'):
+                type_label = "🎟️ رصيد مقيّد لشحن اللعبة فقط"
+            elif normalized_code.startswith(('JUDE-BONUS-', 'CAESAR-BONUS-')):
+                type_label = "🧧 بونص لعب غير قابل للسحب"
+            else:
+                type_label = "💳 كاش قابل للسحب"
             await send_log_message(
                 message.bot,
                 "🎟️ <b>تم استرداد كود هدية جديد!</b>\n"

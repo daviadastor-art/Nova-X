@@ -4644,6 +4644,18 @@ def disable_wheel_prize(prize_id):
     return DatabaseManager.execute_query("UPDATE wheel_prizes SET is_active = FALSE WHERE id = %s", (int(prize_id),))
 
 
+def delete_wheel_prize(prize_id):
+    row = DatabaseManager.execute_query("""WITH deleted AS (
+            DELETE FROM wheel_prizes WHERE id = %s RETURNING id
+        ), cleared_history AS (
+            UPDATE wheel_spins SET prize_id = NULL
+            WHERE prize_id IN (SELECT id FROM deleted) RETURNING id
+        )
+        SELECT deleted.id FROM deleted CROSS JOIN (SELECT COUNT(*) FROM cleared_history) AS history""",
+        (int(prize_id),), fetch='one')
+    return bool(row)
+
+
 def update_wheel_prize(prize_id, label=None, prize_value=None, weight=None, is_active=None):
     if weight is not None and float(weight) < 0:
         return False

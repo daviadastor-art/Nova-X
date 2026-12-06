@@ -1294,7 +1294,10 @@ function renderFeatures(d){
             <div class="field" style="margin:0"><label>وزن الظهور</label><input id="wp_${p.id}_weight" type="number" min="0" max="100" step="0.1" value="${Number(p.weight||0)}" oninput="updateWheelOddsPreview()"><div class="hint" id="wp_${p.id}_actual">الاحتمال الفعلي: ${p.is_active&&totalActiveWheelWeight>0?(Number(p.weight||0)/totalActiveWheelWeight*100).toFixed(2):'0.00'}%</div></div>
             <div class="field" style="margin:0"><label>قيمة / نسبة الجائزة</label><input id="wp_${p.id}_value" type="number" min="0" step="0.1" value="${Number(p.prize_value||0)}"></div>
             <label style="font-size:12px"><input id="wp_${p.id}_active" type="checkbox" ${p.is_active?'checked':''} onchange="updateWheelOddsPreview()"> مفعّلة</label>
-            <button class="btn gold" style="grid-column:1/-1" onclick="saveWheelPrize(${p.id})">حفظ الجائزة</button>
+            <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center">
+              <button class="btn gold" style="flex:1" onclick="saveWheelPrize(${p.id})">حفظ الجائزة</button>
+              <button class="btn danger" style="flex:0 0 auto;padding:9px 14px;font-size:12px" onclick="deleteWheelPrize(${p.id})" title="حذف الجائزة">حذف</button>
+            </div>
           </div>`).join('')||'<div class="hint">لا توجد جوائز مسجلة.</div>'}
         </div>
       </div>`;
@@ -1427,6 +1430,12 @@ async function saveWheelPrize(id){
   const payload={action:'update_wheel_prize',id,label:document.getElementById(`wp_${id}_label`).value,weight:parseFloat(document.getElementById(`wp_${id}_weight`).value),prize_value:parseFloat(document.getElementById(`wp_${id}_value`).value),is_active:document.getElementById(`wp_${id}_active`).checked};
   if(!Number.isFinite(payload.weight)||payload.weight<0||payload.weight>100||!Number.isFinite(payload.prize_value)||payload.prize_value<0){setNotice('⛔ تحقق من قيمة الجائزة والاحتمال (0–100)','error');return}
   try{await apiPost(FEATURES_API,payload);setNotice('✔️ تم حفظ الجائزة');loadFeatures()}catch(e){setNotice('⛔ '+e.message,'error')}
+}
+async function deleteWheelPrize(id){
+  const prize=(window.lastFeaturesData?.settings?.wheel_prizes||[]).find(item=>Number(item.id)===Number(id));
+  const label=prize?.label||`#${id}`;
+  if(!window.confirm(`تأكيد حذف الجائزة «${label}»؟ لا يمكن التراجع عن الحذف.`))return;
+  try{await apiPost(FEATURES_API,{action:'delete_wheel_prize',id});setNotice('✔️ تم حذف الجائزة');loadFeatures()}catch(e){setNotice('⛔ '+e.message,'error')}
 }
 async function saveWheel(){
   const fixed=[[0,1,'PINGO'],[0,1,'0%'],[1,1,'+1%'],[2,1,'+2%'],[0,1,'0%'],[3,1,'+3%'],[4,1,'+4%'],[0,1,'0%']];

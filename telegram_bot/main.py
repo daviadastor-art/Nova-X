@@ -3595,6 +3595,28 @@ async def admin_features_post_handler(request):
             await asyncio.to_thread(repo.update_wheel_settings, wheel_enabled=wheel_enabled, segments=segments)
             return web.json_response({'ok': True})
 
+        if action == 'delete_wheel_prize':
+            try:
+                prize_id = int(payload.get('id') or 0)
+            except (TypeError, ValueError):
+                return web.json_response({'error': 'معرّف الجائزة غير صالح'}, status=400)
+            if prize_id <= 0:
+                return web.json_response({'error': 'معرّف الجائزة غير صالح'}, status=400)
+            current_prizes = await asyncio.to_thread(repo.list_wheel_prizes, True)
+            prize = next((p for p in current_prizes if int(p.get('id') or 0) == prize_id), None)
+            if not prize:
+                return web.json_response({'error': 'الجائزة غير موجودة'}, status=404)
+            if prize.get('is_active'):
+                remaining_weight = sum(
+                    max(0.0, float(p.get('weight') or 0))
+                    for p in current_prizes
+                    if p.get('is_active') and int(p.get('id') or 0) != prize_id
+                )
+                if remaining_weight <= 0:
+                    return web.json_response({'error': 'لا يمكن حذف آخر جائزة مفعّلة بوزن موجب؛ عدّلها أو أضف جائزة أخرى أولاً'}, status=400)
+            ok = await asyncio.to_thread(repo.delete_wheel_prize, prize_id)
+            return web.json_response({'ok': bool(ok)})
+
         if action == 'update_wheel_prize':
             prize_id = int(payload.get('id') or 0)
             if prize_id <= 0:

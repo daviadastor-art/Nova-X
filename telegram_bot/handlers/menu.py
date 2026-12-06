@@ -1797,6 +1797,11 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
         return
     payment_route = await asyncio.to_thread(repo.get_payment_routing_context, gateway)
     payment_address = payment_route.get('address') or ''
+    payment_qr_file_id = await asyncio.to_thread(
+        repo.get_payment_qr_file_id,
+        gateway,
+        payment_route.get('cashier_profile_id'),
+    )
     await state.update_data(
         deposit_gateway=gateway,
         deposit_payment_destination=payment_address,
@@ -1807,15 +1812,39 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
 
     min_dep_syp = _get_min_deposit_syp()
     min_dep_syp_new_str = format_new(min_dep_syp)
+    address_for_html = html.escape(str(payment_address))
     instructions = {
-        'syriatel': f"🔹 <b>إيداع سيريتل كاش:</b>\n\nيرجى تحويل الرصيد إلى أحد الأرقام التالية:\n📲 <code>{payment_address}</code>\n\n🚧 الحد الأدنى: {format_new(min_dep_syp)} ل.س جديدة",
-        'sham_syp': f"📲 <b>إيداع شام كاش (ليرة):</b>\n\nيرجى تحويل الرصيد إلى:\n🔖 <code>{payment_address}</code>\n\n🚧 الحد الأدنى: {format_new(min_dep_syp)} ل.س جديدة",
-        'sham_usd': f"📲 <b>إيداع شام كاش (دولار):</b>\n\nيرجى تحويل الرصيد إلى:\n🔖 <code>{payment_address}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} دولار",
-        'usdt_trc': f"🪙 <b>إيداع USDT (TRC-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{payment_address}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT",
-        'usdt_bep': f"🪙 <b>إيداع USDT (BEP-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{payment_address}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT"
+        'syriatel': f"🔹 <b>إيداع سيريتل كاش:</b>\n\nيرجى تحويل الرصيد إلى أحد الأرقام التالية:\n📲 <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {format_new(min_dep_syp)} ل.س جديدة",
+        'sham_syp': f"📲 <b>إيداع شام كاش (ليرة):</b>\n\nيرجى تحويل الرصيد إلى:\n🔖 <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {format_new(min_dep_syp)} ل.س جديدة",
+        'sham_usd': f"📲 <b>إيداع شام كاش (دولار):</b>\n\nيرجى تحويل الرصيد إلى:\n🔖 <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} دولار",
+        'usdt_trc': f"🪙 <b>إيداع USDT (TRC-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT",
+        'usdt_bep': f"🪙 <b>إيداع USDT (BEP-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT"
     }.get(gateway, "الرجاء التحويل إلى حسابات الإدارة.")
 
-    await callback.message.edit_text(f"{instructions}\n\n<b>الآن يرجى إدخال قيمة المبلغ الذي قمت بتحويله ↘️:</b>", parse_mode="HTML")
+    amount_prompt = "<b>الآن يرجى إدخال قيمة المبلغ الذي قمت بتحويله ↘️:</b>"
+    if payment_qr_file_id:
+        qr_titles = {
+            'syriatel': 'سيريتل كاش',
+            'sham_syp': 'شام كاش (ليرة)',
+            'sham_usd': 'شام كاش (دولار)',
+        }
+        try:
+            await callback.message.answer_photo(
+                photo=payment_qr_file_id,
+                caption=f"🖼️ رمز QR للإيداع عبر <b>{qr_titles.get(gateway, 'الدفع')}</b>",
+                parse_mode="HTML",
+            )
+        except Exception as exc:
+            logger.warning("Unable to send payment QR for %s: %s", gateway, exc)
+            await callback.message.edit_text(f"{instructions}\n\n{amount_prompt}", parse_mode="HTML")
+        else:
+            await callback.message.edit_text(
+                "✅ أرسلت لك صورة QR، والعنوان النصي القابل للنسخ وتعليمات الإيداع بالرسالة التالية.",
+                parse_mode="HTML",
+            )
+            await callback.message.answer(f"{instructions}\n\n{amount_prompt}", parse_mode="HTML")
+    else:
+        await callback.message.edit_text(f"{instructions}\n\n{amount_prompt}", parse_mode="HTML")
     await state.set_state(BotStates.entering_deposit_amount)
     await callback.answer()
 

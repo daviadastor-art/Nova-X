@@ -213,6 +213,7 @@ class AdminStates(StatesGroup):
     game_codes_amount = State()
     game_codes_users = State()
     game_codes_confirm = State()
+    editing_payment_qr = State()
 
 
 
@@ -1945,13 +1946,20 @@ async def adm_payment_addresses_callback(callback: CallbackQuery, state: FSMCont
     text = "💳 <b>إدارة عناوين الإيداع</b>\n\n"
     rows = []
     for item in addresses:
-        source = "لوحة الأدمن" if item['source'] == 'database' else "Render"
+        source = (
+            f"ملف الصراف: {html.escape(str(item.get('cashier_profile_name') or 'فعّال'))}"
+            if item['source'] == 'cashier_profile'
+            else "لوحة الأدمن" if item['source'] == 'database' else "Render"
+        )
         text += (
             f"💳 <b>{html.escape(str(item['label']))}</b>\n"
             f"• العنوان: <code>{html.escape(str(item['address'] or 'غير محدد'))}</code>\n"
+            f"• صورة QR: <b>{'مرفقة' if item.get('qr_file_id') else 'غير مرفقة'}</b>\n"
             f"• المصدر: <b>{source}</b>\n\n"
         )
         rows.append([premium_button(text=f"🖋️ تعديل {item['label']}", callback_data=f"adm_pay_edit_{item['method']}")])
+        if item['method'] in repo.PAYMENT_QR_METHODS:
+            rows.append([premium_button(text=f"🖼️ صورة QR — {item['label']}", callback_data=f"adm_pay_qr_{item['method']}")])
 
     rows.append([premium_button(text="🔁 إعادة عنوان لقيمة Render", callback_data="adm_pay_reset_menu")])
     rows.append([premium_button(text="↩️ عودة للوحة الأدمن", callback_data="back_to_admin_main")])
@@ -2015,6 +2023,125 @@ async def process_payment_address_update(message: Message, state: FSMContext):
         parse_mode="HTML"
     )
     await state.clear()
+
+
+@router.callback_query(F.data.regexp(r"^adm_pay_qr_(syriatel|sham_syp|sham_usd)$"))
+async def adm_payment_qr_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    method = callback.data.removeprefix("adm_pay_qr_")
+    if method not in repo.PAYMENT_QR_METHODS:
+        await safe_answer_callback(callback, "🚧 طريقة الدفع غير مدعومة لصورة QR.", show_alert=True)
+        return
+    await state.clear()
+    profile = await asyncio.to_thread(repo.get_active_cashier_profile)
+    profile_id = int(profile['id']) if profile else None
+    current_qr = await asyncio.to_thread(repo.get_payment_qr_file_id, method, profile_id)
+    scoped_qr = await asyncio.to_thread(repo.get_payment_qr_file_id, method, profile_id, False)
+    label = repo.PAYMENT_METHOD_LABELS[method]
+    scope = f"ملف الصراف الفعّال: <b>{html.escape(str(profile.get('name') or profile_id))}</b>" if profile else "إعدادات طريقة الدفع العامة"
+    status = "يوجد QR محفوظ ويظهر للمستخدمين." if current_qr else "لا توجد صورة QR محفوظة لهذه الطريقة حالياً."
+    if profile and not scoped_qr and current_qr:
+        status += " سيبقى QR العام مستخدماً إلى أن ترفع صورة خاصة بهذا الملف."
+    rows = []
+    if scoped_qr:
+        rows.append([premium_button(text="🗑️ حذف صورة QR من هذا العنوان", callback_data=f"adm_pay_qr_delete_{method}_{profile_id or 0}")])
+    rows.append([premium_button(text="⛔ إلغاء", callback_data="adm_pay_qr_cancel")])
+    await state.update_data(payment_qr_method=method, payment_qr_profile_id=profile_id)
+    await state.set_state(AdminStates.editing_payment_qr)
+    await safe_edit_text(
+        callback.message,
+        f"🖼️ <b>إدارة صورة QR</b>\n\n💳 الطريقة: <b>{html.escape(str(label))}</b>\n{scope}\n\n{status}\n\nأرسل صورة QR هنا كـ<b>صورة</b> (وليس كملف). ستظهر للمستخدمين مع العنوان النصي القابل للنسخ، ويمكنك رفع صورة جديدة لاستبدال الحالية.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        parse_mode="HTML",
+    )
+    await safe_answer_callback(callback)
+
+
+@router.message(AdminStates.editing_payment_qr)
+async def process_payment_qr_upload(message: Message, state: FSMContext):
+    if not await ensure_admin_message(message, state):
+        return
+    if not message.photo:
+        await message.answer("⚠️ أرسل صورة QR كصورة مباشرةً، وليس كملف أو رسالة نصية.")
+        return
+    data = await state.get_data()
+    method = data.get('payment_qr_method')
+    profile_id = data.get('payment_qr_profile_id')
+    if method not in repo.PAYMENT_QR_METHODS:
+        await state.clear()
+        await message.answer("⚠️ انتهت صلاحية العملية. افتح إدارة عناوين الإيداع من جديد.")
+        return
+    file_id = message.photo[-1].file_id
+    try:
+        saved = await asyncio.to_thread(
+            repo.set_payment_qr_file_id,
+            method,
+            file_id,
+            message.from_user.id,
+            profile_id,
+        )
+    except Exception:
+        logger.exception("Failed to save payment QR for %s", method)
+        saved = False
+    if not saved:
+        await message.answer("⛔ تعذر حفظ صورة QR. حاول مرة ثانية أو ارجع لإدارة العناوين.")
+        return
+    label = repo.PAYMENT_METHOD_LABELS[method]
+    await state.clear()
+    await message.answer(
+        f"✅ تم حفظ صورة QR لطريقة <b>{html.escape(str(label))}</b>. ستظهر للمستخدمين مع عنوان الدفع النصي القابل للنسخ.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="💳 إدارة عناوين الإيداع", callback_data="adm_payment_addresses")]
+        ]),
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.regexp(r"^adm_pay_qr_delete_(syriatel|sham_syp|sham_usd)_\d+$"))
+async def delete_payment_qr_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    rest = callback.data.removeprefix("adm_pay_qr_delete_")
+    method, profile_id_text = rest.rsplit("_", 1)
+    if method not in repo.PAYMENT_QR_METHODS:
+        await safe_answer_callback(callback, "🚧 طريقة الدفع غير معروفة.", show_alert=True)
+        return
+    profile_id = int(profile_id_text) or None
+    if profile_id and not await asyncio.to_thread(repo.get_cashier_profile, profile_id):
+        await safe_answer_callback(callback, "ملف الصراف لم يعد موجوداً؛ حدّث الصفحة.", show_alert=True)
+        return
+    await asyncio.to_thread(repo.delete_payment_qr_file_id, method, profile_id)
+    await state.clear()
+    label = repo.PAYMENT_METHOD_LABELS[method]
+    remaining_qr = await asyncio.to_thread(repo.get_payment_qr_file_id, method, profile_id)
+    note = "سيُستخدم QR العام كبديل." if profile_id and remaining_qr else "لن تظهر صورة QR حتى ترفع صورة جديدة." if not remaining_qr else ""
+    await safe_edit_text(
+        callback.message,
+        f"🗑️ حُذفت صورة QR الخاصة بـ<b>{html.escape(str(label))}</b>.\n{note}",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="🖼️ رفع صورة QR جديدة", callback_data=f"adm_pay_qr_{method}")],
+            [premium_button(text="💳 عناوين الإيداع", callback_data="adm_payment_addresses")],
+        ]),
+        parse_mode="HTML",
+    )
+    await safe_answer_callback(callback, "تم حذف صورة QR.")
+
+
+@router.callback_query(F.data == "adm_pay_qr_cancel")
+async def cancel_payment_qr_upload_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    await state.clear()
+    await safe_edit_text(
+        callback.message,
+        "تم إلغاء إدارة صورة QR.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="💳 عناوين الإيداع", callback_data="adm_payment_addresses")]
+        ]),
+        parse_mode="HTML",
+    )
+    await safe_answer_callback(callback)
 
 
 @router.callback_query(F.data == "adm_pay_reset_menu")

@@ -3379,6 +3379,8 @@ PAYMENT_METHOD_LABELS = {
     'usdt_bep': '🪙 USDT BEP20',
 }
 
+PAYMENT_QR_METHODS = {'syriatel', 'sham_syp', 'sham_usd'}
+
 
 def get_payment_address_fallback(payment_method):
     getter = PAYMENT_ADDRESS_FALLBACKS.get(payment_method)
@@ -3610,12 +3612,85 @@ def get_all_payment_addresses():
             'method': method,
             'label': PAYMENT_METHOD_LABELS.get(method, method),
             'address': route['address'],
+            'qr_file_id': get_payment_qr_file_id(method, route.get('cashier_profile_id')) if method in PAYMENT_QR_METHODS else '',
             'source': route['source'],
             'cashier_profile_id': route.get('cashier_profile_id'),
             'cashier_profile_name': route.get('cashier_profile_name'),
             'fallback': get_payment_address_fallback(method),
         })
     return result
+
+
+def get_payment_qr_file_id(payment_method, cashier_profile_id=None, fallback=True):
+    method = str(payment_method or '').strip().lower()
+    if method not in PAYMENT_QR_METHODS:
+        return ''
+    if cashier_profile_id not in (None, ''):
+        row = DatabaseManager.execute_query(
+            "SELECT qr_file_id FROM cashier_profile_payment_qr WHERE profile_id=%s AND payment_method=%s",
+            (int(cashier_profile_id), method), fetch='one'
+        )
+        if row:
+            value = row.get('qr_file_id') if isinstance(row, dict) else row[0]
+            if value:
+                return str(value)
+    if not fallback:
+        return ''
+    row = DatabaseManager.execute_query(
+        "SELECT qr_file_id FROM payment_qr_settings WHERE payment_method=%s",
+        (method,), fetch='one'
+    )
+    if not row:
+        return ''
+    value = row.get('qr_file_id') if isinstance(row, dict) else row[0]
+    return str(value or '')
+
+
+def set_payment_qr_file_id(payment_method, qr_file_id, updated_by=None, cashier_profile_id=None):
+    method = str(payment_method or '').strip().lower()
+    file_id = str(qr_file_id or '').strip()
+    if method not in PAYMENT_QR_METHODS or not file_id or len(file_id) > 255:
+        return False
+    if cashier_profile_id not in (None, ''):
+        DatabaseManager.execute_query(
+            """
+            INSERT INTO cashier_profile_payment_qr (profile_id, payment_method, qr_file_id, updated_by, updated_at)
+            VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (profile_id, payment_method)
+            DO UPDATE SET qr_file_id=EXCLUDED.qr_file_id, updated_by=EXCLUDED.updated_by,
+                          updated_at=CURRENT_TIMESTAMP
+            """,
+            (int(cashier_profile_id), method, file_id, str(updated_by) if updated_by else None)
+        )
+    else:
+        DatabaseManager.execute_query(
+            """
+            INSERT INTO payment_qr_settings (payment_method, qr_file_id, updated_by, updated_at)
+            VALUES (%s, %s, %s, CURRENT_TIMESTAMP)
+            ON CONFLICT (payment_method)
+            DO UPDATE SET qr_file_id=EXCLUDED.qr_file_id, updated_by=EXCLUDED.updated_by,
+                          updated_at=CURRENT_TIMESTAMP
+            """,
+            (method, file_id, str(updated_by) if updated_by else None)
+        )
+    return True
+
+
+def delete_payment_qr_file_id(payment_method, cashier_profile_id=None):
+    method = str(payment_method or '').strip().lower()
+    if method not in PAYMENT_QR_METHODS:
+        return False
+    if cashier_profile_id not in (None, ''):
+        DatabaseManager.execute_query(
+            "DELETE FROM cashier_profile_payment_qr WHERE profile_id=%s AND payment_method=%s",
+            (int(cashier_profile_id), method)
+        )
+    else:
+        DatabaseManager.execute_query(
+            "DELETE FROM payment_qr_settings WHERE payment_method=%s",
+            (method,)
+        )
+    return True
 
 
 def set_payment_address(payment_method, address, updated_by=None):

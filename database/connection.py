@@ -465,6 +465,26 @@ class DatabaseManager:
         );
         """
 
+        payment_qr_settings_table = """
+        CREATE TABLE IF NOT EXISTS payment_qr_settings (
+            payment_method VARCHAR(50) PRIMARY KEY,
+            qr_file_id VARCHAR(255) NOT NULL,
+            updated_by VARCHAR(50),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+
+        cashier_profile_payment_qr_table = """
+        CREATE TABLE IF NOT EXISTS cashier_profile_payment_qr (
+            profile_id INTEGER NOT NULL REFERENCES cashier_profiles(id) ON DELETE CASCADE,
+            payment_method VARCHAR(50) NOT NULL,
+            qr_file_id VARCHAR(255) NOT NULL,
+            updated_by VARCHAR(50),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (profile_id, payment_method)
+        );
+        """
+
         cashier_switch_audit_table = """
         CREATE TABLE IF NOT EXISTS cashier_switch_audit (
             id BIGSERIAL PRIMARY KEY,
@@ -962,6 +982,8 @@ class DatabaseManager:
             alter_bonus_rules_first_deposit,
             payment_settings_table,
             cashier_profiles_table,
+            payment_qr_settings_table,
+            cashier_profile_payment_qr_table,
             cashier_switch_audit_table,
             # يجب إنشاء جدول إعدادات الميزات قبل أي ALTER عليه
             user_features_settings_table,

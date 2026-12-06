@@ -24,7 +24,7 @@ VALID_STYLES = {"primary", "success", "danger"}
 SESSION_COOKIE = "jude_button_editor"
 SESSION_TTL = 6 * 60 * 60
 SENSITIVE_ACTION = re.compile(
-    r"^(?:approve|reject)_(?:dep|withdraw|contest)(?:_|$)|^(?:dep|withdraw|contest)_reject_reason(?:\||$)",
+    r"^(?:approve|reject)_(?:dep|withdraw|contest)(?:_|$)|^(?:dep|withdraw|contest)_reject_reason(?:\||$)|^(?:recheck_dep|recheck_oxapay)(?:_|$)",
     re.IGNORECASE,
 )
 

@@ -953,6 +953,8 @@ async def auto_approve_cash_deposit(bot, tx_id, external_ref=None, provider_labe
     # منع إعادة استخدام نفس رقم العملية
     if external_ref and await asyncio.to_thread(repo.is_external_ref_used, external_ref, exclude_tx_id=tx_id):
         return {'ok': False, 'reason': 'external_ref_used'}
+    if external_ref:
+        await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
 
     # أفضل بونص عام/فلاش
     bonus_info = await asyncio.to_thread(repo.calculate_best_deposit_bonus, deposit_amount, tx.get('payment_method'), tx.get('user_telegram_id'))
@@ -998,9 +1000,6 @@ async def auto_approve_cash_deposit(bot, tx_id, external_ref=None, provider_labe
     )
     if not result.get('ok') or result.get('already_approved'):
         return {'ok': False, 'reason': result.get('reason') or 'approve_failed'}
-    if external_ref:
-        await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
-
     if vip_upgrade.get('upgraded'):
         try:
             await asyncio.to_thread(DatabaseManager.execute_query, "UPDATE users SET vip_tier = %s WHERE telegram_id = %s",
@@ -1494,6 +1493,50 @@ def get_oxapay_status_keyboard(tx_id, include_cancel=True):
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+async def _notify_oxapay_admin_review(bot, tx, reason):
+    """Escalate OxaPay API/verification exceptions to the configured review channel."""
+    tx_id = int(tx.get('id'))
+    gateway = html.escape(str(tx.get('payment_network') or tx.get('payment_method') or 'USDT'))
+    track_id = html.escape(str(tx.get('oxapay_track_id') or 'غير متوفر'))
+    order_id = html.escape(str(tx.get('oxapay_order_id') or f'JUDE-{tx_id}'))
+    text = (
+        "⚠️ <b>مراجعة يدوية مطلوبة — تعذّر التحقق من OxaPay</b>\n\n"
+        f"📍 الطلب: <code>#{tx_id}</code>\n"
+        f"🧑‍💼 Telegram ID: <code>{html.escape(str(tx.get('user_telegram_id') or '—'))}</code>\n"
+        f"💳 المبلغ المطلوب: <code>{html.escape(str(tx.get('expected_crypto_amount') or tx.get('original_amount') or '—'))} USDT</code>\n"
+        f"🪙 الرصيد المكافئ: <code>{int(float(tx.get('amount') or 0)):,} SYP</code>\n"
+        f"🧭 الشبكة: <code>{gateway}</code>\n"
+        f"🔍 Track ID: <code>{track_id}</code>\n"
+        f"🧷 Order ID: <code>{order_id}</code>\n"
+        f"📝 السبب: <code>{html.escape(str(reason)[:120])}</code>\n\n"
+        "الحالة بقيت معلّقة.\n"
+        "✔️ <b>قبول:</b> يعتمد الطلب ويضيف الرصيد بعد مراجعة المشرف.\n"
+        "⛔ <b>رفض:</b> يرفض الطلب مع تسجيل السبب.\n"
+        "🔄 <b>إعادة التحقق:</b> استعلام من OxaPay فقط؛ لا يضيف الرصيد تلقائياً."
+    )
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            premium_button(text="✔️ قبول", callback_data=f"approve_dep_{tx_id}"),
+            premium_button(text="⛔ رفض", callback_data=f"reject_dep_{tx_id}"),
+        ],
+        [premium_button(text="🔄 إعادة التحقق من OxaPay", callback_data=f"recheck_oxapay_{tx_id}")],
+        [premium_button(text="🧑‍💼 تفاصيل المستخدم", callback_data=f"user_details_{tx.get('user_telegram_id')}")],
+    ])
+    target_chat = oxapay.DEPOSIT_LOG_CHANNEL_ID or getattr(settings, 'DEPOSIT_CHANNEL_ID', None)
+    if target_chat:
+        try:
+            await bot.send_message(chat_id=target_chat, text=text, reply_markup=keyboard, parse_mode="HTML")
+            return True
+        except Exception as exc:
+            logger.warning("OxaPay review-channel notification failed: %s", type(exc).__name__)
+    for admin_id in get_admin_target_chat_ids():
+        try:
+            await bot.send_message(chat_id=admin_id, text=text, reply_markup=keyboard, parse_mode="HTML")
+        except Exception as exc:
+            logger.warning("OxaPay admin notification failed for %s (%s)", admin_id, type(exc).__name__)
+    return False
+
+
 def format_oxapay_status(tx, payment):
     status = str(payment.get('status') or 'unknown').strip().lower()
     status_labels = {
@@ -1564,6 +1607,7 @@ async def check_oxapay_payment_callback(callback: CallbackQuery):
         payment = await oxapay.get_payment_information(tx.get('oxapay_track_id'))
     except Exception as exc:
         logger.warning(f"OxaPay manual status check failed for tx {tx_id}: {exc}")
+        await _notify_oxapay_admin_review(callback.bot, tx, f"تعذر الوصول إلى API ({type(exc).__name__})")
         await callback.message.edit_text(
             "⛔ <b>تعذر جلب حالة الدفع حالياً</b>\n\nحاول الضغط على زر التحقق بعد لحظات.",
             reply_markup=get_oxapay_status_keyboard(tx_id), parse_mode="HTML",
@@ -1581,9 +1625,13 @@ async def check_oxapay_payment_callback(callback: CallbackQuery):
         return
     text, status = format_oxapay_status(tx, payment)
     if result.get('reason') == 'amount_mismatch':
+        await _notify_oxapay_admin_review(callback.bot, tx, "المبلغ المؤكد من OxaPay لا يطابق مبلغ الطلب")
         text += "\n\n⚠️ المبلغ المستلم لا يطابق المبلغ المطلوب. تواصل مع الدعم قبل إرسال أي مبلغ إضافي."
     elif status in _OXAPAY_FINAL_STATUSES and result.get('already_processed'):
         text += "\n\n✅ تمت معالجة هذا الدفع مسبقاً. افحص رصيدك من القائمة الرئيسية."
+    elif status in _OXAPAY_FINAL_STATUSES:
+        await _notify_oxapay_admin_review(callback.bot, tx, f"الحالة النهائية {status} لم تُعتمد تلقائياً: {result.get('reason') or 'سبب غير معروف'}")
+        text += "\n\n⚠️ تعذّر اعتماد الدفع تلقائياً. أُبلغت الإدارة للمراجعة."
     else:
         text += "\n\nيمكنك إعادة التحقق بعد إتمام التحويل وانتظار تأكيدات الشبكة."
     await callback.message.edit_text(text, reply_markup=get_oxapay_status_keyboard(tx_id), parse_mode="HTML")
@@ -1603,6 +1651,7 @@ async def cancel_oxapay_payment_callback(callback: CallbackQuery):
         payment = await oxapay.get_payment_information(tx.get('oxapay_track_id'))
     except Exception as exc:
         logger.warning(f"OxaPay cancel precheck failed for tx {tx_id}: {exc}")
+        await _notify_oxapay_admin_review(callback.bot, tx, f"تعذر الوصول إلى API أثناء التحقق قبل الإلغاء ({type(exc).__name__})")
         await callback.message.edit_text(
             "⛔ <b>تعذر التحقق من حالة الدفع</b>\n\nلم يتم إلغاء الطلب لحماية أموالك. حاول بعد لحظات.",
             reply_markup=get_oxapay_status_keyboard(tx_id), parse_mode="HTML",
@@ -1619,6 +1668,11 @@ async def cancel_oxapay_payment_callback(callback: CallbackQuery):
             )
             return
         text, _ = format_oxapay_status(tx, payment)
+        await _notify_oxapay_admin_review(
+            callback.bot,
+            tx,
+            f"دفعة بحالة نهائية لم تُعتمد أثناء التحقق قبل الإلغاء: {result.get('reason') or 'سبب غير معروف'}",
+        )
         await callback.message.edit_text(
             text + "\n\n⚠️ <b>تعذّر اعتماد المبلغ تلقائياً</b>\n\n"
             "أبلغت OxaPay عن اكتمال الدفع، لكن ما قدرنا نضيف المبلغ تلقائياً. ما ألغينا الطلب حفاظاً على أموالك؛ تواصل مع الدعم واذكر رقم الطلب.",
@@ -2050,6 +2104,9 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             payment_method=gateway,
             transfer_number=f"Code: {short_tx_code} | Info: {transfer_number}",
             status='pending',
+            original_amount=amount,
+            original_currency=currency.upper(),
+            converted_amount_syp=amount_to_save_syp,
             cashier_profile_id=cashier_profile_id,
             cashier_profile_name=cashier_profile_name,
             payment_destination=payment_destination,
@@ -2061,6 +2118,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
         auto_provider = None
         auto_mode = 'off'
         auto_channel_sender = None
+        manual_recheck_required = False
         if gateway == 'syriatel':
             auto_mode, _ = get_syriatel_auto_config()
             auto_provider = 'Syriatel Cash'
@@ -2073,7 +2131,6 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
         if (
             auto_provider
             and auto_mode != 'off'
-            and getattr(settings, 'SYRIATEL_API_TOKEN', None)
             and transfer_number
             and transfer_number != "مكتوب داخل الإيصال"
         ):
@@ -2097,6 +2154,8 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
                 if verify.get('ok'):
                     external_ref = verify.get('external_ref')
                     if await asyncio.to_thread(repo.is_external_ref_used, external_ref, exclude_tx_id=tx_id):
+                        if external_ref:
+                            await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
                         auto_verify_note = "🚧 رقم العملية موجود سابقاً، تم تحويل الطلب للمراجعة اليدوية."
                     elif auto_mode == 'auto_approve':
                         approved = await auto_approve_cash_deposit(
@@ -2112,16 +2171,47 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
                         await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
                         auto_verify_note = f"✔️ تم التحقق من الحوالة عبر API. رقم العملية: {external_ref}. بانتظار قبول المشرف."
                 else:
-                    auto_verify_note = f"ℹ️ لم يتم التحقق تلقائياً ({verify.get('reason')}). تم إرسال الطلب للمراجعة اليدوية."
+                    manual_recheck_required = True
+                    reason = str(verify.get('reason') or 'unknown')
+                    http_status = verify.get('http_status')
+                    if reason == 'network_error':
+                        reason_text = 'تعذر الاتصال بمزوّد التحقق'
+                    elif reason == 'api_http_error':
+                        reason_text = f"خطأ HTTP {int(http_status)}" if str(http_status or '').isdigit() else 'خطأ HTTP من مزوّد التحقق'
+                    elif reason == 'not_found':
+                        reason_text = 'لم تظهر الحوالة في سجل المزوّد بعد'
+                    elif reason == 'not_configured':
+                        reason_text = 'خدمة التحقق غير مهيأة'
+                    else:
+                        reason_text = html.escape(reason[:100])
+                    auto_verify_note = (
+                        f"⚠️ <b>تعذر التحقق الآلي عبر {html.escape(auto_provider)}:</b> "
+                        f"<code>{reason_text}</code>. أُرسل الطلب للمراجعة اليدوية؛ زر «إعادة التحقق» يعيد الاستعلام فقط ولا يضيف رصيداً."
+                    )
             except Exception as e:
                 logger.error(f"{auto_provider} auto verify flow failed: {e}", exc_info=True)
-                auto_verify_note = "ℹ️ تعذر التحقق التلقائي مؤقتاً، تم إرسال الطلب للمراجعة اليدوية."
+                manual_recheck_required = True
+                auto_verify_note = (
+                    f"⚠️ <b>تعذر التحقق الآلي عبر {html.escape(auto_provider)} مؤقتاً.</b> "
+                    "أُرسل الطلب للمراجعة اليدوية؛ زر «إعادة التحقق» يعيد الاستعلام فقط ولا يضيف رصيداً."
+                )
+
+        _, _syriatel_channel = get_syriatel_auto_config()
+        _, _shamcash_channel = get_shamcash_auto_config()
+        provider_review_channel = (
+            _syriatel_channel if gateway == 'syriatel'
+            else _shamcash_channel if gateway in ('sham_syp', 'sham_usd')
+            else None
+        )
+        target_chat = provider_review_channel or settings.DEPOSIT_CHANNEL_ID or None
 
         if auto_verify_note and auto_channel_sender:
-            await auto_channel_sender(
-                callback.bot,
-                f"🔸 <b>{auto_provider} Auto</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n🧑‍💼 المستخدم: <code>{telegram_id}</code>\n🪙 المبلغ: {_fmt_syp_dual(amount_to_save_syp)}\n🔍 النتيجة: {auto_verify_note}"
-            )
+            auto_notice_channel = _syriatel_channel if gateway == 'syriatel' else _shamcash_channel
+            if not auto_notice_channel or str(auto_notice_channel) != str(target_chat):
+                await auto_channel_sender(
+                    callback.bot,
+                    f"🔸 <b>{auto_provider} Auto</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n🧑‍💼 المستخدم: <code>{telegram_id}</code>\n🪙 المبلغ: {_fmt_syp_dual(amount_to_save_syp)}\n🔍 النتيجة: {auto_verify_note}"
+                )
 
         if auto_verified:
             try:
@@ -2175,6 +2265,13 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             admin_text += f"\n🏛️ <b>عنوان الاستلام المثبت:</b> <code>{payment_destination}</code>"
         if auto_verify_note:
             admin_text += f"\n\n{auto_verify_note}"
+        if manual_recheck_required:
+            admin_text += (
+                "\n\n📋 <b>إجراءات المراجعة:</b>\n"
+                "✔️ <b>قبول:</b> اعتماد الطلب وإضافة الرصيد بعد مراجعة المشرف.\n"
+                "⛔ <b>رفض:</b> رفض الطلب مع تسجيل السبب.\n"
+                "🔄 <b>إعادة التحقق:</b> استعلام جديد من المزوّد فقط؛ لا يغيّر الحالة ولا يضيف رصيداً."
+            )
 
         # 🌟 (Update 5) زر نسخ ذكي للإيداع — أرقام فقط، حسب نوع العملة
         if currency == 'usd':
@@ -2187,18 +2284,22 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             dep_new = int(float(amount_to_save_syp))
             copy_button_label = f"🗒️ نسخ {format_new(dep_new)} ل.س جديدة"
             copy_dep_data = f"copy_amt_{dep_new}"
-        admin_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        admin_keyboard_rows = [
             [
                 premium_button(text="✔️ قبول", callback_data=f"approve_dep_{tx_id}"),
                 premium_button(text="⛔ رفض", callback_data=f"reject_dep_{tx_id}")
             ],
             [premium_button(text="🧑‍💼 تفاصيل المستخدم", callback_data=f"user_details_{telegram_id}")],
             [premium_button(text=copy_button_label, callback_data=copy_dep_data)]
-        ])
+        ]
+        if manual_recheck_required:
+            admin_keyboard_rows.insert(
+                1,
+                [premium_button(text="🔄 إعادة التحقق من الحوالة", callback_data=f"recheck_dep_{tx_id}")],
+            )
+        admin_keyboard = InlineKeyboardMarkup(inline_keyboard=admin_keyboard_rows)
 
-        # طلبات سيرياتيل يمكن إرسالها لقناة خاصة إن تم ضبطها من لوحة المشرف/البيئة
-        _, _syriatel_channel = get_syriatel_auto_config()
-        target_chat = _syriatel_channel if (gateway == 'syriatel' and _syriatel_channel) else (settings.DEPOSIT_CHANNEL_ID if settings.DEPOSIT_CHANNEL_ID else None)
+        # تُوجّه طلبات النقد إلى قناة المزود الخاصة إن ضُبطت، وإلا فقناة الإيداع العامة.
         try:
             if target_chat:
                 if photo_id:

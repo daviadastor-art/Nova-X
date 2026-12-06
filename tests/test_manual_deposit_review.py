@@ -1,0 +1,195 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import database.repository as repo
+from telegram_bot.button_editor import button_key
+from telegram_bot.handlers import admin
+
+
+class ManualDepositRecheckTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.tx = {
+            'id': 41,
+            'status': 'pending',
+            'payment_method': 'syriatel',
+            'amount': 25000,
+            'transfer_number': 'Code: 123ABC | Info: 987654321',
+            'created_at': None,
+            'external_ref': None,
+        }
+
+    def callback(self):
+        message = SimpleNamespace(answer=AsyncMock())
+        return SimpleNamespace(
+            data='recheck_dep_41',
+            from_user=SimpleNamespace(id=8312300160),
+            answer=AsyncMock(),
+            message=message,
+        )
+
+    async def invoke(self, callback, result, *, duplicate=False, status='pending'):
+        tx = dict(self.tx)
+        tx['status'] = status
+        with (
+            patch.object(admin, 'ensure_admin_callback', new=AsyncMock(return_value=True)),
+            patch.object(admin.repo, 'get_transaction_by_id', return_value=tx),
+            patch.object(admin, 'verify_incoming_deposit', new=AsyncMock(return_value=result)) as verify,
+            patch.object(admin.repo, 'is_external_ref_used', return_value=duplicate),
+            patch.object(admin.repo, 'set_transaction_external_ref') as set_ref,
+        ):
+            await admin.recheck_deposit_callback(callback)
+        return verify, set_ref
+
+    async def test_api_http_error_keeps_request_pending_and_does_not_save_reference(self):
+        callback = self.callback()
+        verify, set_ref = await self.invoke(
+            callback, {'ok': False, 'reason': 'api_http_error', 'http_status': 503}
+        )
+        verify.assert_awaited_once()
+        set_ref.assert_not_called()
+        rendered = callback.message.answer.await_args.args[0]
+        self.assertIn('HTTP 503', rendered)
+        self.assertIn('بقي الطلب معلّقاً', rendered)
+
+    async def test_successful_recheck_saves_external_reference_but_does_not_approve(self):
+        callback = self.callback()
+        verify, set_ref = await self.invoke(
+            callback, {'ok': True, 'external_ref': 'provider-987654321'}
+        )
+        verify.assert_awaited_once()
+        set_ref.assert_called_once_with(41, 'provider-987654321')
+        self.assertIn('لم تتم إضافة أي رصيد', callback.message.answer.await_args.args[0])
+
+    async def test_no_match_leaves_request_pending_without_external_reference(self):
+        callback = self.callback()
+        _, set_ref = await self.invoke(callback, {'ok': False, 'reason': 'not_found'})
+        set_ref.assert_not_called()
+        self.assertIn('لم تظهر الحوالة', callback.message.answer.await_args.args[0])
+
+    async def test_duplicate_external_reference_is_saved_and_flagged(self):
+        callback = self.callback()
+        _, set_ref = await self.invoke(
+            callback, {'ok': True, 'external_ref': 'already-used'}, duplicate=True
+        )
+        set_ref.assert_called_once_with(41, 'already-used')
+        rendered = callback.message.answer.await_args.args[0]
+        self.assertIn('مستخدم في إيداع مقبول سابقاً', rendered)
+        self.assertIn('لم يُضف رصيد', rendered)
+
+    async def test_already_reviewed_request_does_not_call_provider(self):
+        callback = self.callback()
+        with (
+            patch.object(admin, 'ensure_admin_callback', new=AsyncMock(return_value=True)),
+            patch.object(admin.repo, 'get_transaction_by_id', return_value={**self.tx, 'status': 'approved'}),
+            patch.object(admin, 'verify_incoming_deposit', new=AsyncMock()) as verify,
+        ):
+            await admin.recheck_deposit_callback(callback)
+        verify.assert_not_awaited()
+        callback.answer.assert_awaited_once()
+
+
+class AtomicDepositDuplicateReferenceTests(unittest.TestCase):
+    def test_recheck_actions_are_not_exposed_to_button_editor(self):
+        self.assertEqual(button_key(callback='recheck_dep_41'), (None, 'recheck_dep_41'))
+        self.assertEqual(button_key(callback='recheck_oxapay_52'), (None, 'recheck_oxapay_52'))
+
+    def test_approved_reference_is_rejected_before_any_balance_update(self):
+        class Cursor:
+            def __init__(self):
+                self.queries = []
+                self.fetchone_calls = 0
+
+            def execute(self, query, params=None):
+                self.queries.append(query)
+
+            def fetchone(self):
+                self.fetchone_calls += 1
+                if self.fetchone_calls == 1:
+                    return ('pending', 'same-provider-ref', None)
+                return (99,)
+
+            def close(self):
+                pass
+
+        class Connection:
+            def __init__(self):
+                self.db_cursor = Cursor()
+                self.rolled_back = False
+
+            def cursor(self):
+                return self.db_cursor
+
+            def rollback(self):
+                self.rolled_back = True
+
+        connection = Connection()
+        with (
+            patch.object(repo.DatabaseManager, 'get_connection', return_value=connection),
+            patch.object(repo.DatabaseManager, 'put_connection'),
+        ):
+            result = repo.approve_deposit_atomic(
+                telegram_id='123', deposit_amount=25000, bonus_amount=0, tx_id=41
+            )
+
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['reason'], 'duplicate_external_ref')
+        self.assertTrue(connection.rolled_back)
+        self.assertFalse(any('UPDATE users' in query for query in connection.db_cursor.queries))
+
+
+class OxaPayAdminRecheckTests(unittest.IsolatedAsyncioTestCase):
+    def callback(self):
+        message = SimpleNamespace(answer=AsyncMock())
+        return SimpleNamespace(
+            data='recheck_oxapay_52',
+            from_user=SimpleNamespace(id=8312300160),
+            answer=AsyncMock(),
+            message=message,
+            bot=SimpleNamespace(send_message=AsyncMock()),
+        )
+
+    async def test_api_unavailable_keeps_request_pending(self):
+        callback = self.callback()
+        tx = {
+            'id': 52, 'status': 'pending', 'payment_method': 'usdt_trc',
+            'oxapay_track_id': 'track-52', 'oxapay_order_id': 'JUDE-52',
+            'user_telegram_id': '1001',
+        }
+        with (
+            patch.object(admin, 'ensure_admin_callback', new=AsyncMock(return_value=True)),
+            patch.object(admin.repo, 'get_transaction_by_id', return_value=tx),
+            patch.object(admin.oxapay, 'get_payment_information', new=AsyncMock(side_effect=RuntimeError('unavailable'))),
+            patch.object(admin.repo, 'complete_oxapay_payment_atomic') as complete,
+        ):
+            await admin.recheck_oxapay_deposit_callback(callback)
+        complete.assert_not_called()
+        self.assertIn('بقي الطلب معلّقاً', callback.message.answer.await_args.args[0])
+
+    async def test_paid_result_confirms_without_credit_until_admin_approval(self):
+        callback = self.callback()
+        tx = {
+            'id': 52, 'status': 'pending', 'payment_method': 'usdt_trc',
+            'oxapay_track_id': 'track-52', 'oxapay_order_id': 'JUDE-52',
+            'user_telegram_id': '1001', 'expected_crypto_amount': '10',
+        }
+        payment = {
+            'status': 'paid', 'currency': 'USDT', 'amount': '10',
+            'txs': [{'tx_hash': 'hash-52'}],
+        }
+        with (
+            patch.object(admin, 'ensure_admin_callback', new=AsyncMock(return_value=True)),
+            patch.object(admin.repo, 'get_transaction_by_id', return_value=tx),
+            patch.object(admin.oxapay, 'get_payment_information', new=AsyncMock(return_value=payment)),
+            patch.object(admin.repo, 'complete_oxapay_payment_atomic') as complete,
+            patch.object(admin.repo, 'set_pending_transaction_payment_tx_hash') as set_hash,
+        ):
+            await admin.recheck_oxapay_deposit_callback(callback)
+        complete.assert_not_called()
+        set_hash.assert_called_once_with(52, 'hash-52')
+        callback.bot.send_message.assert_not_awaited()
+        self.assertIn('الطلب ما زال معلّقاً ولم يُضف أي رصيد', callback.message.answer.await_args.args[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

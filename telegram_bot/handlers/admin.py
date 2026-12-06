@@ -6,6 +6,7 @@ import random
 import string
 import html
 from datetime import datetime, timezone, timedelta
+from decimal import Decimal, InvalidOperation
 from aiogram import Router, F
 from aiogram.types import Message, CallbackQuery, InlineKeyboardButton
 from aiogram.filters import Command, Filter
@@ -16,6 +17,8 @@ from config.currency import format_new
 import database.repository as repo
 from ichancy_api.client import ichancy_api_client
 from database.connection import DatabaseManager
+from integrations.syriatel_cash import verify_incoming_deposit, verify_shamcash_deposit
+from integrations import oxapay
 from telegram_bot.middlewares.terms_check import invalidate_user_status_cache
 from telegram_bot.backup import run_backup_and_send
 from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
@@ -831,6 +834,15 @@ async def approve_dep_callback(callback: CallbackQuery):
         await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
 
+    external_ref = str(tx.get('external_ref') or '').strip()
+    if external_ref and await asyncio.to_thread(repo.is_external_ref_used, external_ref, exclude_tx_id=tx_id):
+        await safe_answer_callback(
+            callback,
+            "⛔ رقم الحوالة مستخدم في إيداع مقبول سابقاً. لن يُضاف الرصيد لتجنب التكرار.",
+            show_alert=True,
+        )
+        return
+
     # 🌟 الرد على الـ callback فوراً (قبل أي عملية شبكة بطيئة) لتفادي خطأ "query is too old"
     await safe_answer_callback(callback, "⏳ جارٍ اعتماد الطلب...")
 
@@ -887,6 +899,11 @@ async def approve_dep_callback(callback: CallbackQuery):
     )
     if not result.get('ok'):
         logger.error(f"approve_deposit_atomic failed for tx #{tx_id}: {result.get('reason')}")
+        if result.get('reason') == 'duplicate_external_ref':
+            await callback.message.answer(
+                "⛔ <b>لم يتم اعتماد الإيداع:</b> رقم الحوالة مرتبط بإيداع مقبول آخر. راجع الطلب وارفضه إذا كان مكرراً.",
+                parse_mode="HTML",
+            )
         return
     if result.get('already_approved'):
         await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
@@ -1022,6 +1039,232 @@ async def approve_dep_callback(callback: CallbackQuery):
             f"💳 الرصيد النقدي الجديد: {_fmt_syp_dual(new_balance)}"
         ),
         label="send_log(deposit approve)"
+    )
+
+
+@router.callback_query(F.data.startswith("recheck_dep_"))
+async def recheck_deposit_callback(callback: CallbackQuery):
+    """Re-query a pending Syriatel/ShamCash deposit; never credits funds itself."""
+    if not await ensure_admin_callback(callback):
+        return
+    try:
+        tx_id = int(callback.data.rsplit("_", 1)[-1])
+    except (TypeError, ValueError):
+        await safe_answer_callback(callback, "⚠️ رقم الطلب غير صالح.", show_alert=True)
+        return
+
+    tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
+    if not tx or tx.get('status') != 'pending':
+        await safe_answer_callback(callback, "⚠️ الطلب لم يعد معلّقاً؛ لم يتم إجراء إعادة التحقق.", show_alert=True)
+        return
+
+    gateway = str(tx.get('payment_method') or '').strip().lower()
+    transfer = str(tx.get('transfer_number') or '')
+    marker = " | Info: "
+    if marker not in transfer:
+        await safe_answer_callback(callback, "⚠️ لا يمكن استخراج مرجع الحوالة من بيانات هذا الطلب.", show_alert=True)
+        return
+    user_reference = transfer.split(marker, 1)[1].strip()
+    if not user_reference or user_reference == "مكتوب داخل الإيصال":
+        await safe_answer_callback(callback, "⚠️ الطلب لا يحتوي مرجعاً نصياً صالحاً؛ راجع صورة الإيصال يدوياً.", show_alert=True)
+        return
+
+    created_at = tx.get('created_at')
+    if gateway == 'syriatel':
+        provider_label = 'Syriatel Cash'
+        verify_call = verify_incoming_deposit(
+            expected_amount=tx.get('amount'),
+            user_reference=user_reference,
+            created_at=created_at,
+        )
+    elif gateway in ('sham_syp', 'sham_usd'):
+        provider_label = 'ShamCash'
+        original_amount = tx.get('original_amount')
+        original_currency = str(tx.get('original_currency') or '').upper()
+        if original_amount is None:
+            if gateway == 'sham_syp':
+                original_amount, original_currency = tx.get('amount'), 'SYP'
+            else:
+                await safe_answer_callback(
+                    callback,
+                    "⚠️ هذا طلب ShamCash USD قديم ولا يحفظ المبلغ الأصلي؛ لن نستخدم المبلغ المحوّل لتجنب نتيجة خاطئة.",
+                    show_alert=True,
+                )
+                return
+        expected_currency = 'USD' if gateway == 'sham_usd' else 'SYP'
+        if original_currency != expected_currency:
+            await safe_answer_callback(callback, "⚠️ عملة الطلب الأصلية لا تطابق بوابة الدفع.", show_alert=True)
+            return
+        account_address = str(
+            tx.get('payment_destination')
+            or getattr(settings, 'SHAM_CASH_API_QUERY', '')
+            or ''
+        ).strip()
+        verify_call = verify_shamcash_deposit(
+            expected_amount=original_amount,
+            expected_currency=expected_currency,
+            user_reference=user_reference,
+            account_address=account_address,
+            created_at=created_at,
+        )
+    else:
+        await safe_answer_callback(callback, "⚠️ إعادة التحقق متاحة فقط لطلبات Syriatel Cash وShamCash.", show_alert=True)
+        return
+
+    await safe_answer_callback(callback, "⏳ جارٍ الاستعلام من مزوّد الدفع…")
+    try:
+        result = await verify_call
+    except Exception as exc:
+        logger.warning("Manual deposit recheck failed for tx #%s (%s)", tx_id, type(exc).__name__)
+        await callback.message.answer(
+            f"⚠️ <b>تعذر إعادة التحقق من الطلب #{tx_id} عبر {provider_label}.</b> بقي الطلب معلّقاً ولم يتغير الرصيد.",
+            parse_mode="HTML",
+        )
+        return
+
+    latest_tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
+    if not latest_tx or latest_tx.get('status') != 'pending':
+        await callback.message.answer(
+            f"ℹ️ اكتمل استعلام الطلب #{tx_id}، لكن الطلب لم يعد معلّقاً؛ لم تُعدّل حالته ولم يُضف رصيد.",
+            parse_mode="HTML",
+        )
+        return
+
+    if result.get('ok'):
+        external_ref = str(result.get('external_ref') or '').strip()
+        if external_ref and await asyncio.to_thread(repo.is_external_ref_used, external_ref, exclude_tx_id=tx_id):
+            await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
+            await callback.message.answer(
+                f"⛔ <b>إعادة التحقق للطلب #{tx_id}:</b> عثر {provider_label} على الحوالة، لكن مرجعها <code>{html.escape(external_ref)}</code> مستخدم في إيداع مقبول سابقاً. لا تعتمد هذا الطلب؛ راجع التكرار أو ارفضه. لم يُضف رصيد.",
+                parse_mode="HTML",
+            )
+            return
+        if external_ref:
+            await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
+            ref_line = f"\n🔖 مرجع المزود: <code>{html.escape(external_ref)}</code>"
+        else:
+            ref_line = ""
+        await callback.message.answer(
+            f"✅ <b>إعادة التحقق نجحت للطلب #{tx_id} عبر {provider_label}.</b>"
+            f"{ref_line}\nالحوالة تطابق البيانات، والطلب ما زال بانتظار قرار المشرف. لم تتم إضافة أي رصيد تلقائياً؛ استخدم زر القبول بعد مراجعة التفاصيل.",
+            parse_mode="HTML",
+        )
+        return
+
+    reason = str(result.get('reason') or 'unknown')
+    http_status = result.get('http_status')
+    if reason == 'network_error':
+        reason_text = 'تعذر الاتصال بمزوّد التحقق'
+    elif reason == 'api_http_error':
+        reason_text = f"خطأ HTTP {int(http_status)}" if str(http_status or '').isdigit() else 'خطأ HTTP من المزوّد'
+    elif reason == 'not_found':
+        reason_text = 'لم تظهر الحوالة في سجل المزوّد بعد'
+    elif reason == 'amount_mismatch':
+        reason_text = 'المبلغ المسجل لدى المزوّد لا يطابق الطلب'
+    elif reason == 'currency_mismatch':
+        reason_text = 'العملة المسجلة لدى المزوّد لا تطابق الطلب'
+    elif reason == 'outside_time_window':
+        reason_text = 'تاريخ الحوالة خارج فترة الطلب المسموحة'
+    else:
+        reason_text = html.escape(reason[:100])
+    await callback.message.answer(
+        f"⚠️ <b>إعادة التحقق لم تؤكد الحوالة للطلب #{tx_id} عبر {provider_label}.</b>\n"
+        f"النتيجة: <code>{reason_text}</code>\nبقي الطلب معلّقاً ولم يتغير الرصيد. يمكن مراجعة الإيصال واتخاذ قرار يدوي.",
+        parse_mode="HTML",
+    )
+
+
+@router.callback_query(F.data.startswith("recheck_oxapay_"))
+async def recheck_oxapay_deposit_callback(callback: CallbackQuery):
+    """Admin retry for an OxaPay payment; only the provider-confirmed atomic path credits funds."""
+    if not await ensure_admin_callback(callback):
+        return
+    try:
+        tx_id = int(callback.data.rsplit("_", 1)[-1])
+    except (TypeError, ValueError):
+        await safe_answer_callback(callback, "⚠️ رقم الطلب غير صالح.", show_alert=True)
+        return
+
+    tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
+    if not tx or tx.get('status') != 'pending':
+        await safe_answer_callback(callback, "⚠️ الطلب لم يعد معلّقاً.", show_alert=True)
+        return
+    if tx.get('payment_method') not in ('usdt_polygon', 'usdt_trc', 'usdt_bep'):
+        await safe_answer_callback(callback, "⚠️ هذا ليس طلب OxaPay صالحاً.", show_alert=True)
+        return
+    track_id = str(tx.get('oxapay_track_id') or '').strip()
+    if not track_id:
+        await safe_answer_callback(callback, "⚠️ لا يوجد Track ID محفوظ لهذا الطلب.", show_alert=True)
+        return
+
+    await safe_answer_callback(callback, "⏳ جارٍ إعادة الاستعلام من OxaPay…")
+    try:
+        payment = await oxapay.get_payment_information(track_id)
+    except Exception as exc:
+        logger.warning("Admin OxaPay recheck failed for tx #%s (%s)", tx_id, type(exc).__name__)
+        await callback.message.answer(
+            f"⚠️ <b>تعذّر استعلام OxaPay للطلب #{tx_id}.</b> بقي الطلب معلّقاً ولم يتغير الرصيد. أعد المحاولة لاحقاً أو راجع الدفع يدوياً.",
+            parse_mode="HTML",
+        )
+        return
+
+    status = str(payment.get('status') or '').strip().lower()
+    final_statuses = {'paid', 'completed', 'confirmed', 'success', 'successful'}
+    if status not in final_statuses:
+        await callback.message.answer(
+            f"ℹ️ <b>نتيجة إعادة التحقق للطلب #{tx_id}</b>\n"
+            f"الحالة لدى OxaPay: <code>{html.escape(status or 'unknown')}</code>\n"
+            "الدفع لم يصل لحالة نهائية؛ بقي الطلب معلّقاً ولم يتغير الرصيد.",
+            parse_mode="HTML",
+        )
+        return
+
+    txs = payment.get('txs') or []
+    tx_hash = next((str(item.get('tx_hash')) for item in txs if isinstance(item, dict) and item.get('tx_hash')), None)
+    if tx_hash:
+        await asyncio.to_thread(repo.set_pending_transaction_payment_tx_hash, tx_id, tx_hash)
+
+    currency = str(payment.get('currency') or '').strip().upper()
+    amount_value = payment.get('amount')
+    if amount_value is None:
+        amount_value = next(
+            (item.get('received_amount') or item.get('sent_amount') or item.get('amount')
+             for item in txs if isinstance(item, dict)),
+            None,
+        )
+    expected_value = tx.get('expected_crypto_amount') or tx.get('original_amount')
+    failure_reason = None
+    try:
+        if currency not in ('USDT', 'USD TETHER'):
+            failure_reason = 'العملة التي أبلغ عنها OxaPay ليست USDT'
+        elif expected_value is None or amount_value is None:
+            failure_reason = 'المبلغ المؤكد أو مبلغ الطلب غير متوفر للمقارنة الآمنة'
+        else:
+            expected_amount = Decimal(str(expected_value))
+            received_amount = Decimal(str(amount_value))
+            if abs(expected_amount - received_amount) > Decimal('0.00000001'):
+                failure_reason = (
+                    f"المبلغ المؤكد ({received_amount} USDT) لا يطابق المطلوب "
+                    f"({expected_amount} USDT)"
+                )
+    except (InvalidOperation, TypeError, ValueError):
+        failure_reason = 'تعذر قراءة مبلغ USDT بشكل صالح'
+
+    if failure_reason:
+        await callback.message.answer(
+            f"⚠️ <b>أبلغ OxaPay عن دفعة نهائية للطلب #{tx_id}، لكن تعذر تأكيد تطابقها.</b>\n"
+            f"السبب: <code>{html.escape(failure_reason)}</code>\n"
+            "بقي الطلب معلّقاً ولم يتغير الرصيد. راجع بيانات الدفع قبل اتخاذ قرار القبول أو الرفض.",
+            parse_mode="HTML",
+        )
+        return
+
+    hash_line = f"\n🧷 Tx Hash: <code>{html.escape(tx_hash)}</code>" if tx_hash else ""
+    await callback.message.answer(
+        f"✅ <b>أكد OxaPay الدفع للطلب #{tx_id}.</b>\n"
+        f"المبلغ: <code>{html.escape(str(amount_value))} USDT</code>؛ الشبكة: <code>{html.escape(str(tx.get('payment_network') or tx.get('payment_method') or '—'))}</code>"
+        f"{hash_line}\nالطلب ما زال معلّقاً ولم يُضف أي رصيد. استخدم زر <b>قبول</b> لاعتماد الرصيد بعد مراجعتك.",
+        parse_mode="HTML",
     )
 
 

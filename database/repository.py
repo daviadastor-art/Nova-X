@@ -1161,7 +1161,7 @@ def approve_deposit_atomic(telegram_id, deposit_amount, bonus_amount, tx_id, rev
         cursor = conn.cursor()
 
         # 1) قفل سجل المعاملة والتأكد من حالته (منع قبول مزدوج للأدمنين المتزامنين)
-        cursor.execute("SELECT status FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
+        cursor.execute("SELECT status, external_ref, payment_tx_hash FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
         tx_row = cursor.fetchone()
         if not tx_row:
             conn.rollback()
@@ -1170,6 +1170,26 @@ def approve_deposit_atomic(telegram_id, deposit_amount, bonus_amount, tx_id, rev
         if current_status != 'pending':
             conn.rollback()
             return {'ok': True, 'already_approved': True, 'new_balance': None}
+
+        # قفل مرجع التحويل بين المعاملات المختلفة لمنع اعتماد حوالة واحدة مرتين
+        # حتى لو ضغط مشرفان «قبول» لطلبين متزامنين يحملان المرجع نفسه.
+        payment_refs = sorted({
+            str(ref or '').strip()
+            for ref in (tx_row[1], tx_row[2])
+            if str(ref or '').strip()
+        })
+        for external_ref in payment_refs:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (external_ref,))
+            cursor.execute(
+                """SELECT id FROM transactions
+                   WHERE (external_ref = %s OR payment_tx_hash = %s) AND id <> %s
+                     AND status IN ('approved', 'completed')
+                   LIMIT 1""",
+                (external_ref, external_ref, int(tx_id)),
+            )
+            if cursor.fetchone():
+                conn.rollback()
+                return {'ok': False, 'reason': 'duplicate_external_ref'}
 
         # 2) قفل صف المستخدم
         cursor.execute("SELECT bot_balance FROM users WHERE telegram_id = %s FOR UPDATE", (tid,))
@@ -1364,6 +1384,18 @@ def set_transaction_external_ref(tx_id, external_ref):
     DatabaseManager.execute_query(
         "UPDATE transactions SET external_ref = %s WHERE id = %s",
         (str(external_ref), int(tx_id))
+    )
+
+
+def set_pending_transaction_payment_tx_hash(tx_id, tx_hash):
+    """Persist a provider-confirmed on-chain hash without changing deposit status."""
+    clean_hash = str(tx_hash or '').strip()
+    if not clean_hash:
+        return False
+    return DatabaseManager.execute_query(
+        """UPDATE transactions SET payment_tx_hash = COALESCE(payment_tx_hash, %s)
+           WHERE id = %s AND status = 'pending'""",
+        (clean_hash, int(tx_id))
     )
 
 

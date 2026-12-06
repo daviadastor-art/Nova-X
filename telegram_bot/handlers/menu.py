@@ -595,7 +595,7 @@ def _user_auto_verification_note(result):
 
 
 def format_withdraw_admin_message(tx_id, telegram_id, username, entered_syp, gateway, recipient, gross_label, commission_label, net_label, user_balance_before, player_id=None, ichancy_username=None):
-    username_text = f"@{username}" if username else "بدون معرف"
+    username_text = html.escape(f"@{username}" if username else "بدون معرف")
     gateway_labels = {
         'syriatel': 'سيريتل كاش',
         'sham_syp': 'شام كاش (ليرة)', 'sham_usd': 'شام كاش (دولار)',
@@ -614,7 +614,7 @@ def format_withdraw_admin_message(tx_id, telegram_id, username, entered_syp, gat
         msg += f"🗝️ <b>Player ID:</b> <code>{player_id}</code>\n"
     msg += (
         f"💳 <b>الوسيلة:</b> <code>{gateway_name}</code>\n"
-        f"📲 <b>المستلم:</b> <code>{recipient}</code>\n"
+        f"📲 <b>المستلم:</b> <code>{html.escape(str(recipient))}</code>\n"
         f"🪙 <b>المبلغ المخصوم:</b> {_fmt_syp_dual(entered_syp)}\n"
         f"📈 <b>القيمة قبل العمولة:</b> <code>{gross_label}</code>\n"
         f"🏷️ <b>العمولة:</b> <code>{commission_label}</code>\n"
@@ -2504,6 +2504,11 @@ async def process_withdraw_amount(message: Message, state: FSMContext):
         net_label = f"{net_value:,.0f} SYP"
         gross_label = f"{entered_syp:,.0f} SYP"
 
+    # Persist and transfer the exact rounded amount shown to both user and admins.
+    payout_quantum = Decimal("0.01") if currency_label == "USD" else Decimal("1")
+    net_value = float(Decimal(str(net_value)).quantize(payout_quantum))
+    net_label = f"{net_value:,.2f} USD" if currency_label == "USD" else f"{net_value:,.0f} SYP"
+
     await state.update_data(
         entered_syp=entered_syp,
         commission_value=commission_value,
@@ -2580,7 +2585,10 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
     atomic_result = await asyncio.to_thread(repo.create_withdraw_transaction_atomic, telegram_id=telegram_id,
         amount=entered_syp,
         payment_method=gateway,
-        transfer_number=f"Code: {short_tx_code} | Recipient: {recipient}" + (f" | WheelCommission={float(data.get('wheel_commission_percent') or 0):g}%" if float(data.get('wheel_commission_percent') or 0) > 0 else '')
+        transfer_number=f"Code: {short_tx_code} | Recipient: {recipient}" + (f" | WheelCommission={float(data.get('wheel_commission_percent') or 0):g}%" if float(data.get('wheel_commission_percent') or 0) > 0 else ''),
+        withdraw_recipient=recipient if gateway in {'sham_syp', 'sham_usd'} else None,
+        withdraw_net_amount=net_value if gateway in {'sham_syp', 'sham_usd'} else None,
+        withdraw_currency=currency_label if gateway in {'sham_syp', 'sham_usd'} else None,
     )
 
     if not atomic_result.get('success'):
@@ -2653,11 +2661,19 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
         net_new = int(net_value_num)
         copy_wd_label = f"🗒️ نسخ {format_new(net_new)} ل.س جديدة"
         copy_wd_data = f"copy_amt_{net_new}"
-    admin_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+    transfer_buttons = (
         [
+            premium_button(text="✔️ موافق وتحويل", callback_data=f"transfer_withdraw_{tx_id}"),
+            premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}"),
+        ]
+        if gateway in {'sham_syp', 'sham_usd'}
+        else [
             premium_button(text="✔️ تم التحويل", callback_data=f"approve_withdraw_{tx_id}"),
-            premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}")
-        ],
+            premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}"),
+        ]
+    )
+    admin_keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        transfer_buttons,
         [premium_button(text="🧑‍💼 تفاصيل المستخدم", callback_data=f"user_details_{telegram_id}")],
         [premium_button(text=copy_wd_label, callback_data=copy_wd_data)]
     ])

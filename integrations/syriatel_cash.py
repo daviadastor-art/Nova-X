@@ -7,6 +7,7 @@ history when the user supplies the sender's phone number.
 
 import asyncio
 import logging
+import uuid
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlencode
@@ -466,3 +467,107 @@ async def verify_shamcash_deposit(
         logs.get("transactions") or [], expected_amount, expected_currency,
         created_at=created_at, user_reference=reference,
     )
+
+
+async def transfer_shamcash(
+    *, recipient, amount, currency, idempotency_key, request_id,
+    source_account=None, confirm_code=None,
+):
+    """Send one Sham Cash payout. Never automatically retry this financial POST."""
+    token = str(getattr(settings, "SYRIATEL_API_TOKEN", "") or "").strip()
+    source = str(
+        source_account
+        or getattr(settings, "SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS", "")
+        or ""
+    ).strip()
+    target = str(recipient or "").strip()
+    code = str(idempotency_key or "").strip()
+    money_currency = str(currency or "").strip().upper()
+    try:
+        money_amount = Decimal(str(amount))
+        parsed_key = uuid.UUID(code)
+    except (InvalidOperation, TypeError, ValueError, AttributeError):
+        return {"ok": False, "uncertain": False, "reason": "invalid_request"}
+    if not token or not source:
+        return {"ok": False, "uncertain": False, "reason": "not_configured"}
+    if not target or money_amount <= 0 or money_currency not in {"SYP", "USD"}:
+        return {"ok": False, "uncertain": False, "reason": "invalid_request"}
+    if parsed_key.version != 4:
+        return {"ok": False, "uncertain": False, "reason": "invalid_idempotency_key"}
+
+    payload = {
+        "account_address": source,
+        "receive_key": target,
+        "amount": format(money_amount, "f"),
+        "currency": money_currency,
+        "idempotency_key": str(parsed_key),
+        "note": f"Bot withdrawal #{int(request_id)}"[:180],
+    }
+    code_to_send = str(
+        confirm_code
+        if confirm_code is not None
+        else getattr(settings, "SHAM_CASH_TRANSFER_CONFIRM_CODE", "")
+        or ""
+    ).strip()
+    if code_to_send:
+        payload["confirm_code"] = code_to_send
+
+    headers = {
+        "X-Api-Key": token,
+        "Accept": "application/json",
+        "User-Agent": "JudeBot-ShamCashPayout/1.0",
+    }
+    timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT_SECONDS)
+    url = f"{BASE_URL}?resource=shamcash&action=transfer"
+    try:
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url, headers=headers, data=payload, allow_redirects=False
+            ) as response:
+                status = response.status
+                try:
+                    body = await response.json(content_type=None)
+                except (ValueError, aiohttp.ContentTypeError):
+                    logger.warning("Sham Cash payout returned non-JSON HTTP %s", status)
+                    return {"ok": False, "uncertain": True, "reason": "invalid_response"}
+    except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        logger.warning("Sham Cash payout transport failed (%s); outcome is uncertain", type(exc).__name__)
+        return {"ok": False, "uncertain": True, "reason": "network_error"}
+    except Exception as exc:
+        logger.error("Unexpected Sham Cash payout error (%s); outcome is uncertain", type(exc).__name__)
+        return {"ok": False, "uncertain": True, "reason": "api_error"}
+
+    if not isinstance(body, dict):
+        return {"ok": False, "uncertain": True, "reason": "invalid_response"}
+    if status >= 500 or status == 409 or 300 <= status < 400 or status == 429:
+        return {"ok": False, "uncertain": True, "reason": "provider_uncertain", "http_status": status}
+    if status >= 400:
+        return {"ok": False, "uncertain": False, "reason": "provider_rejected", "http_status": status}
+    if body.get("success") is not True:
+        return {"ok": False, "uncertain": True, "reason": "provider_uncertain", "http_status": status}
+
+    data = body.get("data") or {}
+    transfer = data.get("transfer") if isinstance(data, dict) else None
+    recipient_data = data.get("recipient") if isinstance(data, dict) else None
+    if not isinstance(transfer, dict) or not isinstance(recipient_data, dict):
+        return {"ok": False, "uncertain": True, "reason": "response_mismatch", "http_status": status}
+    try:
+        returned_amount = Decimal(str(transfer.get("amount")))
+    except (InvalidOperation, TypeError, ValueError):
+        return {"ok": False, "uncertain": True, "reason": "response_mismatch", "http_status": status}
+    if (
+        returned_amount != money_amount
+        or str(transfer.get("currency") or "").upper() != money_currency
+        or str(recipient_data.get("address") or "").strip() != target
+    ):
+        return {"ok": False, "uncertain": True, "reason": "response_mismatch", "http_status": status}
+
+    return {
+        "ok": True,
+        "uncertain": False,
+        "reason": "transferred",
+        "amount": format(returned_amount, "f"),
+        "currency": money_currency,
+        "recipient": target,
+        "http_status": status,
+    }

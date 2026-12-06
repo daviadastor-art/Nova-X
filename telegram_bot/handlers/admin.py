@@ -20,6 +20,7 @@ from database.connection import DatabaseManager
 from integrations.syriatel_cash import (
     verify_incoming_deposit,
     verify_shamcash_deposit,
+    transfer_shamcash,
     friendly_verification_reason,
 )
 from integrations import oxapay
@@ -363,18 +364,18 @@ async def notify_user_about_transaction(bot, tx, text):
         logger.warning(f"notify user failed: {e}")
 
 
-async def safe_edit_status_message(message, text, parse_mode="HTML"):
+async def safe_edit_status_message(message, text, parse_mode="HTML", reply_markup=None):
     """تحديث رسالة القناة مع الحفاظ على التفاصيل، ويدعم رسائل الصور/الكابتشن."""
     try:
         if getattr(message, 'photo', None):
-            await message.edit_caption(caption=text, parse_mode=parse_mode)
+            await message.edit_caption(caption=text, parse_mode=parse_mode, reply_markup=reply_markup)
         else:
-            await message.edit_text(text, parse_mode=parse_mode)
+            await message.edit_text(text, parse_mode=parse_mode, reply_markup=reply_markup)
         return True
     except Exception as e:
         logger.warning(f"safe_edit_status_message fallback triggered: {e}")
         try:
-            await message.answer(text, parse_mode=parse_mode)
+            await message.answer(text, parse_mode=parse_mode, reply_markup=reply_markup)
             return True
         except Exception as inner_e:
             logger.error(f"safe_edit_status_message final fallback failed: {inner_e}")
@@ -1277,6 +1278,230 @@ async def reject_dep_callback(callback: CallbackQuery, state: FSMContext):
     await safe_answer_callback(callback)
 
 
+def _shamcash_withdraw_amount_label(tx):
+    currency = str(tx.get('withdraw_currency') or 'SYP').upper()
+    try:
+        amount = Decimal(str(tx.get('withdraw_net_amount')))
+    except (InvalidOperation, TypeError, ValueError):
+        amount = Decimal(str(tx.get('amount') or 0))
+    precision = 2 if currency == 'USD' else 0
+    return f"{amount:,.{precision}f} {currency}"
+
+
+def _shamcash_transfer_keyboard(tx_id, uncertain=False, processing=False):
+    rows = [[premium_button(
+        text=("⏳ تحقق من حالة التحويل" if processing else "🔁 إعادة الطلب بالمفتاح نفسه"),
+        callback_data=f"transfer_withdraw_{tx_id}",
+    )]]
+    if uncertain:
+        rows.append([premium_button(
+            text="✅ تأكيد بعد التحقق اليدوي",
+            callback_data=f"manual_confirm_withdraw_{tx_id}",
+        )])
+    elif not processing:
+        rows.append([premium_button(text="⛔ رفض", callback_data=f"reject_withdraw_{tx_id}")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@router.callback_query(F.data.startswith("transfer_withdraw_"))
+async def transfer_withdraw_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    try:
+        tx_id = int(callback.data.rsplit("_", 1)[1])
+    except (ValueError, IndexError):
+        await safe_answer_callback(callback, "رقم الطلب غير صحيح.", show_alert=True)
+        return
+
+    claimed = await asyncio.to_thread(repo.claim_shamcash_withdraw_transfer, tx_id)
+    if not claimed.get('success'):
+        explanations = {
+            'in_progress': '⏳ التحويل قيد التنفيذ بالفعل؛ انتظر النتيجة قبل أي إجراء.',
+            'already_transferred': '✅ تم تسجيل التحويل لهذا الطلب مسبقاً.',
+            'missing_payout_data': '⚠️ الطلب قديم أو بيانات التحويل غير محفوظة؛ استخدم مراجعة يدوية.',
+            'not_pending': '⚠️ الطلب غير معلّق أو تمت مراجعته مسبقاً.',
+            'wrong_method': '⚠️ هذا الطلب ليس طلب سحب Sham Cash.',
+            'database_error': '⚠️ تعذّر حجز الطلب في قاعدة البيانات؛ لم نرسل طلب تحويل.',
+        }
+        await safe_answer_callback(
+            callback,
+            explanations.get(claimed.get('reason'), '⚠️ تعذّر بدء التحويل؛ لم نرسل طلباً جديداً.'),
+            show_alert=True,
+        )
+        return
+
+    tx = claimed['transaction']
+    original_text = getattr(callback.message, 'html_text', None) or getattr(callback.message, 'text', None) or ''
+    await safe_answer_callback(callback, "⏳ بدأ التحويل الآمن إلى Sham Cash.")
+    await safe_edit_status_message(
+        callback.message,
+        append_final_status(original_text, "⏳ <b>التحويل قيد التنفيذ.</b> لا تضغط الرفض أثناء المعالجة."),
+        parse_mode="HTML",
+        reply_markup=_shamcash_transfer_keyboard(tx_id, processing=True),
+    )
+
+    transfer_result = await transfer_shamcash(
+        recipient=tx.get('withdraw_recipient'),
+        amount=tx.get('withdraw_net_amount'),
+        currency=tx.get('withdraw_currency'),
+        idempotency_key=str(tx.get('withdraw_idempotency_key')),
+        request_id=tx_id,
+    )
+    if transfer_result.get('ok'):
+        finalized = await asyncio.to_thread(
+            repo.complete_shamcash_withdraw_transfer_atomic,
+            tx_id,
+            callback.from_user.id,
+            "API Syria confirmed recipient, amount, and currency",
+        )
+        if finalized.get('success'):
+            tx = finalized['transaction']
+            if 'WheelCommission=' in str(tx.get('transfer_number') or ''):
+                await asyncio.to_thread(repo.consume_user_wheel_withdraw_commission, tx.get('user_telegram_id'))
+            final_status = (
+                "✅ <b>تم التحويل بنجاح عبر Sham Cash.</b>\n"
+                f"المستلم: <code>{html.escape(str(tx.get('withdraw_recipient') or ''))}</code>\n"
+                f"المبلغ المحوّل: <code>{_shamcash_withdraw_amount_label(tx)}</code>"
+            )
+            await safe_edit_status_message(
+                callback.message, append_final_status(original_text, final_status), parse_mode="HTML"
+            )
+            await _send_with_retry(
+                notify_user_about_transaction(
+                    callback.bot,
+                    tx,
+                    "✅ <b>تم تحويل طلب السحب إلى حساب Sham Cash الذي أدخلته</b>\n\n"
+                    f"• رقم الطلب: <code>#{tx_id}</code>\n"
+                    f"• المبلغ المحوّل: <code>{_shamcash_withdraw_amount_label(tx)}</code>",
+                ),
+                label="notify_user(shamcash withdraw transfer)",
+            )
+            await _send_with_retry(
+                send_log_message(
+                    callback.bot,
+                    "✅ <b>تحويل Sham Cash ناجح</b>\n\n"
+                    f"📍 الطلب: <code>#{tx_id}</code>\n"
+                    f"🧑‍💼 المستخدم: <code>{tx.get('user_telegram_id')}</code>\n"
+                    f"📲 المستلم: <code>{html.escape(str(tx.get('withdraw_recipient') or ''))}</code>\n"
+                    f"🪙 المبلغ: <code>{_shamcash_withdraw_amount_label(tx)}</code>",
+                ),
+                label="send_log(shamcash withdraw transfer)",
+            )
+            return
+
+        await asyncio.to_thread(
+            repo.update_shamcash_withdraw_transfer_state,
+            tx_id,
+            'uncertain',
+            'API confirmed transfer but local status update failed; reuse the same idempotency key or reconcile manually.',
+        )
+        message = (
+            "🚧 <b>API SYRIA أكد التحويل لكن تعذّر تثبيت الحالة محلياً.</b>\n"
+            "لم نرفض الطلب ولم نُعِد الرصيد. تحقّق من سجل Sham Cash، واستخدم إعادة الطلب بالمفتاح نفسه فقط إذا بقيت النتيجة غير مؤكدة."
+        )
+        await safe_edit_status_message(
+            callback.message,
+            append_final_status(original_text, message),
+            parse_mode="HTML",
+            reply_markup=_shamcash_transfer_keyboard(tx_id, uncertain=True),
+        )
+        await send_log_message(
+            callback.bot,
+            f"🚧 <b>تحويل Sham Cash يحتاج تسوية يدوية</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n"
+            "أكّد API التحويل، لكن تعذّر حفظ حالة الموافقة محلياً. لا ترفض الطلب ولا تُعد الرصيد قبل مراجعة سجل المزوّد.",
+        )
+        return
+
+    uncertain = bool(transfer_result.get('uncertain'))
+    result_state = 'uncertain' if uncertain else 'failed'
+    await asyncio.to_thread(
+        repo.update_shamcash_withdraw_transfer_state,
+        tx_id,
+        result_state,
+        str(transfer_result.get('reason') or 'provider_error'),
+    )
+    if uncertain:
+        result_text = (
+            "⚠️ <b>نتيجة التحويل غير مؤكدة.</b> بقي الطلب معلّقاً ولم يُعَد الرصيد.\n"
+            "تحقّق من سجل API Syria/Sham Cash. عند إعادة الطلب سيُستخدم المفتاح نفسه والمبلغ والمستلم نفسيهما؛"
+            " ويمكن اعتماد الطلب يدوياً فقط بعد التأكد من وصول الحوالة."
+        )
+    elif transfer_result.get('reason') == 'not_configured':
+        result_text = (
+            "⛔ <b>لم يُرسل التحويل.</b> أضف مفتاح API Syria وحساب المصدر المرتبط إلى إعدادات الخدمة،"
+            " ثم أعد المحاولة. لم يُعَد الرصيد لأن الطلب ما زال بانتظار قرار المشرف."
+        )
+    else:
+        result_text = (
+            "⛔ <b>رفض API SYRIA طلب التحويل.</b> لم نعتبر السحب مدفوعاً ولم نُعِد الرصيد تلقائياً.\n"
+            "صحّح الإعداد أو راجع حساب المصدر ثم أعد المحاولة؛ سيبقى مفتاح idempotency ثابتاً."
+        )
+    await safe_edit_status_message(
+        callback.message,
+        append_final_status(original_text, result_text),
+        parse_mode="HTML",
+        reply_markup=_shamcash_transfer_keyboard(tx_id, uncertain=uncertain),
+    )
+    await send_log_message(
+        callback.bot,
+        f"⚠️ <b>تعذّر إتمام تحويل Sham Cash</b>\n\n📍 الطلب: <code>#{tx_id}</code>\n"
+        f"🔐 الحالة: <code>{result_state}</code>\n"
+        "لم يُعدّل رصيد المستخدم؛ يلزم إعادة المحاولة بالمفتاح نفسه أو مراجعة سجل المزوّد.",
+    )
+
+
+@router.callback_query(F.data.startswith("manual_confirm_withdraw_"))
+async def manual_confirm_uncertain_withdraw_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    try:
+        tx_id = int(callback.data.rsplit("_", 1)[1])
+    except (ValueError, IndexError):
+        await safe_answer_callback(callback, "رقم الطلب غير صحيح.", show_alert=True)
+        return
+    result = await asyncio.to_thread(
+        repo.manually_confirm_uncertain_shamcash_withdraw, tx_id, callback.from_user.id
+    )
+    if not result.get('success'):
+        await safe_answer_callback(
+            callback,
+            "⚠️ لا يمكن الإغلاق يدوياً إلا لطلب معلّق نتيجته غير مؤكدة. تحقّق من سجل Sham Cash أولاً.",
+            show_alert=True,
+        )
+        return
+    tx = result['transaction']
+    if 'WheelCommission=' in str(tx.get('transfer_number') or ''):
+        await asyncio.to_thread(repo.consume_user_wheel_withdraw_commission, tx.get('user_telegram_id'))
+    original_text = getattr(callback.message, 'html_text', None) or getattr(callback.message, 'text', None) or ''
+    await safe_edit_status_message(
+        callback.message,
+        append_final_status(
+            original_text,
+            "✅ <b>أُغلق الطلب يدوياً بعد مراجعة سجل Sham Cash.</b> لم يُرسل هذا الزر تحويلاً جديداً.",
+        ),
+        parse_mode="HTML",
+    )
+    amount_label = _shamcash_withdraw_amount_label(tx)
+    await _send_with_retry(
+        notify_user_about_transaction(
+            callback.bot,
+            tx,
+            "✅ <b>تم تأكيد طلب السحب بعد مراجعة المشرف</b>\n\n"
+            f"• رقم الطلب: <code>#{tx_id}</code>\n• المبلغ: <code>{amount_label}</code>",
+        ),
+        label="notify_user(manual shamcash withdraw confirm)",
+    )
+    await send_log_message(
+        callback.bot,
+        "✅ <b>تأكيد يدوي لسحب Sham Cash</b>\n\n"
+        f"📍 الطلب: <code>#{tx_id}</code>\n"
+        f"🧑‍💼 المشرف: <code>{callback.from_user.id}</code>\n"
+        f"🪙 المبلغ: <code>{amount_label}</code>\n"
+        "تم الإغلاق بعد مراجعة سجل المزوّد، من دون إرسال تحويل جديد.",
+    )
+    await safe_answer_callback(callback, "تم تسجيل التأكيد اليدوي.")
+
+
 @router.callback_query(F.data.startswith("approve_withdraw_"))
 async def approve_withdraw_callback(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
@@ -1285,6 +1510,16 @@ async def approve_withdraw_callback(callback: CallbackQuery):
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
         await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
+        return
+    if (
+        str(tx.get('payment_method') or '').lower() in {'sham_syp', 'sham_usd'}
+        and str(tx.get('withdraw_transfer_state') or 'not_applicable') != 'not_applicable'
+    ):
+        await safe_answer_callback(
+            callback,
+            "استخدم زر «موافق وتحويل» لطلب Sham Cash؛ لا يمكن اعتماد التحويل دون استدعاء API.",
+            show_alert=True,
+        )
         return
 
     # 🌟 الرد على الـ callback فوراً لتفادي خطأ "query is too old"
@@ -1334,6 +1569,13 @@ async def reject_withdraw_callback(callback: CallbackQuery, state: FSMContext):
     if not tx or tx.get('status') != 'pending':
         await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
+    if str(tx.get('withdraw_transfer_state') or '') in {'processing', 'uncertain', 'succeeded', 'manual_confirmed'}:
+        await safe_answer_callback(
+            callback,
+            "⚠️ لا يمكن رفض الطلب أو إعادة رصيده قبل التحقق من نتيجة تحويل Sham Cash.",
+            show_alert=True,
+        )
+        return
     await safe_edit_text(
         callback.message,
         f"⛔ <b>رفض طلب السحب</b>\n\nاختر سبب الرفض للطلب <code>#{tx_id}</code>",
@@ -1365,6 +1607,13 @@ async def process_custom_rejection(message: Message):
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
         await message.answer("🚧 <b>الطلب غير متاح</b>\n\nسبق أن عولج هذا الطلب أو لم يعد متاحاً.")
+        await asyncio.to_thread(repo.clear_pending_rejection, message.from_user.id)
+        return
+    if tx_type == 'withdraw_bot' and str(tx.get('withdraw_transfer_state') or '') in {'processing', 'uncertain', 'succeeded', 'manual_confirmed'}:
+        await message.answer(
+            "⚠️ <b>لا يمكن رفض هذا السحب بعد.</b> نتيجة تحويل Sham Cash غير مؤكدة؛ "
+            "تحقّق من سجل المزوّد أولاً حتى لا يُعاد الرصيد بعد وصول الحوالة."
+        )
         await asyncio.to_thread(repo.clear_pending_rejection, message.from_user.id)
         return
 
@@ -1422,12 +1671,18 @@ async def process_custom_rejection(message: Message):
         )
         return
 
-    await asyncio.to_thread(repo.update_transaction_status, tx_id, 'rejected', reviewed_by=message.from_user.id)
-    await asyncio.to_thread(repo.update_transaction_rejection_reason, tx_id, reason)
-
     if tx_type == 'withdraw_bot':
-        # 🔐 إعادة ذرّية للرصيد (Update 4) — تُضاف على الرصيد الفعلي مباشرة
-        await asyncio.to_thread(repo.credit_balance_atomic, tx['user_telegram_id'], int(float(tx['amount'])))
+        rejection = await asyncio.to_thread(
+            repo.reject_withdraw_transaction_atomic, tx_id, message.from_user.id, reason
+        )
+        if not rejection.get('success'):
+            await message.answer(
+                "⚠️ تعذّر رفض السحب أو إعادة الرصيد بأمان. لم يُنفذ أي تغيير؛ "
+                "افحص حالة التحويل ثم أعد المحاولة إن بقي الطلب معلّقاً."
+            )
+            await asyncio.to_thread(repo.clear_pending_rejection, message.from_user.id)
+            return
+        tx = rejection['transaction']
         user_text = (
             f"⛔ <b>تم رفض طلب السحب الخاص بك</b>\n\n"
             f"📍 رقم الطلب: <code>#{tx_id}</code>\n"
@@ -1442,6 +1697,8 @@ async def process_custom_rejection(message: Message):
             f"🖋️ السبب: {html.escape(reason)}"
         )
     else:
+        await asyncio.to_thread(repo.update_transaction_status, tx_id, 'rejected', reviewed_by=message.from_user.id)
+        await asyncio.to_thread(repo.update_transaction_rejection_reason, tx_id, reason)
         user_text = (
             f"⛔ <b>تم رفض طلب الإيداع الخاص بك</b>\n\n"
             f"📍 رقم الطلب: <code>#{tx_id}</code>\n"
@@ -1549,6 +1806,13 @@ async def withdraw_reject_reason_callback(callback: CallbackQuery, state: FSMCon
     if not tx or tx.get('status') != 'pending':
         await safe_answer_callback(callback, "⚠️ هذا الطلب تمت مراجعته مسبقاً.", show_alert=True)
         return
+    if str(tx.get('withdraw_transfer_state') or '') in {'processing', 'uncertain', 'succeeded', 'manual_confirmed'}:
+        await safe_answer_callback(
+            callback,
+            "⚠️ لا يمكن رفض السحب أو إعادة رصيده قبل حسم نتيجة تحويل Sham Cash.",
+            show_alert=True,
+        )
+        return
     if reason_code == 'custom':
         await asyncio.to_thread(repo.set_pending_rejection, callback.from_user.id, tx_id, 'withdraw_bot', callback.message.chat.id, callback.message.message_id)
         await safe_edit_text(callback.message, f"✍️ <b>طلب رفض مخصص للسحب #{tx_id}</b>\n\nأرسل سبب الرفض في <b>محادثتك الخاصة</b> مع البوت الآن ↘️", parse_mode="HTML")
@@ -1566,12 +1830,18 @@ async def withdraw_reject_reason_callback(callback: CallbackQuery, state: FSMCon
         await safe_answer_callback(callback, "أرسل السبب في المحادثة الخاصة 📨")
         return
     reason = map_reason_code(reason_code)
-    # 🌟 الرد على الـ callback فوراً
-    await safe_answer_callback(callback, "⏳ جارٍ رفض السحب...")
-    await asyncio.to_thread(repo.update_transaction_status, tx_id, 'rejected', reviewed_by=callback.from_user.id)
-    await asyncio.to_thread(repo.update_transaction_rejection_reason, tx_id, reason)
-    # 🔐 إعادة ذرّية للرصيد (Update 4) — تُضاف على الرصيد الفعلي مباشرة
-    await asyncio.to_thread(repo.credit_balance_atomic, tx['user_telegram_id'], int(float(tx['amount'])))
+    rejected = await asyncio.to_thread(
+        repo.reject_withdraw_transaction_atomic, tx_id, callback.from_user.id, reason
+    )
+    if not rejected.get('success'):
+        await safe_answer_callback(
+            callback,
+            "⚠️ لم يُرفض الطلب ولم يُعَد الرصيد؛ نتيجة التحويل قد تكون غير مؤكدة.",
+            show_alert=True,
+        )
+        return
+    tx = rejected['transaction']
+    await safe_answer_callback(callback, "تم الرفض وإعادة الرصيد.")
     await safe_edit_text(callback.message, f"⛔ تم رفض طلب السحب <code>#{tx_id}</code>\n🖋️ السبب: {reason}", parse_mode="HTML")
     await _send_with_retry(
         notify_user_about_transaction(

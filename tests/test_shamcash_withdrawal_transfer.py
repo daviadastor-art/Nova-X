@@ -1,0 +1,251 @@
+import asyncio
+import unittest
+import uuid
+from unittest.mock import patch
+
+from integrations import syriatel_cash as api
+from telegram_bot.handlers import admin
+
+
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status = status
+        self.body = body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def json(self, content_type=None):
+        return self.body
+
+
+class FakeSession:
+    def __init__(self, response=None, post_error=None, **kwargs):
+        self.response = response
+        self.post_error = post_error
+        self.calls = []
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    def post(self, url, headers=None, data=None, allow_redirects=True):
+        self.calls.append({
+            "url": url,
+            "headers": headers,
+            "data": data,
+            "allow_redirects": allow_redirects,
+        })
+        if self.post_error:
+            raise self.post_error
+        return self.response
+
+
+class ShamCashTransferApiTests(unittest.TestCase):
+    def setUp(self):
+        self.old_token = getattr(api.settings, "SYRIATEL_API_TOKEN", None)
+        self.old_source = getattr(api.settings, "SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS", None)
+        self.old_confirm = getattr(api.settings, "SHAM_CASH_TRANSFER_CONFIRM_CODE", None)
+        api.settings.SYRIATEL_API_TOKEN = "test-api-key"
+        api.settings.SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS = "source-account"
+        api.settings.SHAM_CASH_TRANSFER_CONFIRM_CODE = "0012"
+
+    def tearDown(self):
+        api.settings.SYRIATEL_API_TOKEN = self.old_token
+        api.settings.SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS = self.old_source
+        api.settings.SHAM_CASH_TRANSFER_CONFIRM_CODE = self.old_confirm
+
+    def test_documented_endpoint_and_form_fields_are_used(self):
+        key = str(uuid.uuid4())
+        response = FakeResponse(200, {
+            "success": True,
+            "data": {
+                "recipient": {"address": "recipient-account"},
+                "transfer": {"amount": "5.00", "currency": "USD"},
+            },
+        })
+        session = FakeSession(response=response)
+        with patch.object(api.aiohttp, "ClientSession", return_value=session):
+            result = asyncio.run(api.transfer_shamcash(
+                recipient="recipient-account",
+                amount="5.00",
+                currency="USD",
+                idempotency_key=key,
+                request_id=34,
+            ))
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(session.calls), 1)
+        call = session.calls[0]
+        self.assertEqual(call["url"], "https://apisyria.com/api/v1?resource=shamcash&action=transfer")
+        self.assertEqual(call["headers"]["X-Api-Key"], "test-api-key")
+        self.assertNotIn("test-api-key", call["url"])
+        self.assertFalse(call["allow_redirects"])
+        self.assertEqual(call["data"]["account_address"], "source-account")
+        self.assertEqual(call["data"]["receive_key"], "recipient-account")
+        self.assertEqual(call["data"]["currency"], "USD")
+        self.assertEqual(call["data"]["idempotency_key"], key)
+        self.assertEqual(call["data"]["confirm_code"], "0012")
+
+    def test_nonmatching_success_payload_is_uncertain(self):
+        response = FakeResponse(200, {
+            "success": True,
+            "data": {
+                "recipient": {"address": "someone-else"},
+                "transfer": {"amount": "10", "currency": "SYP"},
+            },
+        })
+        session = FakeSession(response=response)
+        with patch.object(api.aiohttp, "ClientSession", return_value=session):
+            result = asyncio.run(api.transfer_shamcash(
+                recipient="recipient-account",
+                amount="10",
+                currency="SYP",
+                idempotency_key=str(uuid.uuid4()),
+                request_id=35,
+            ))
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["uncertain"])
+        self.assertEqual(result["reason"], "response_mismatch")
+
+    def test_http_validation_failure_is_definitive_and_transport_error_is_uncertain(self):
+        rejected = FakeSession(response=FakeResponse(422, {"success": False}))
+        with patch.object(api.aiohttp, "ClientSession", return_value=rejected):
+            result = asyncio.run(api.transfer_shamcash(
+                recipient="recipient-account",
+                amount="10",
+                currency="SYP",
+                idempotency_key=str(uuid.uuid4()),
+                request_id=36,
+            ))
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["uncertain"])
+        self.assertEqual(result["reason"], "provider_rejected")
+        self.assertEqual(len(rejected.calls), 1)
+
+        failed = FakeSession(post_error=api.aiohttp.ClientError("offline"))
+        with patch.object(api.aiohttp, "ClientSession", return_value=failed):
+            result = asyncio.run(api.transfer_shamcash(
+                recipient="recipient-account",
+                amount="10",
+                currency="SYP",
+                idempotency_key=str(uuid.uuid4()),
+                request_id=37,
+            ))
+        self.assertTrue(result["uncertain"])
+        self.assertEqual(result["reason"], "network_error")
+        self.assertEqual(len(failed.calls), 1)
+
+    def test_repeating_the_same_request_reuses_caller_supplied_idempotency_key(self):
+        key = str(uuid.uuid4())
+        sessions = []
+
+        def make_session(**kwargs):
+            session = FakeSession(response=FakeResponse(503, {"success": False}))
+            sessions.append(session)
+            return session
+
+        with patch.object(api.aiohttp, "ClientSession", side_effect=make_session):
+            for _ in range(2):
+                asyncio.run(api.transfer_shamcash(
+                    recipient="recipient-account",
+                    amount="10",
+                    currency="SYP",
+                    idempotency_key=key,
+                    request_id=38,
+                ))
+
+        self.assertEqual(len(sessions), 2)
+        self.assertEqual(
+            sessions[0].calls[0]["data"]["idempotency_key"],
+            sessions[1].calls[0]["data"]["idempotency_key"],
+        )
+        self.assertEqual(len(sessions[0].calls), 1)
+        self.assertEqual(len(sessions[1].calls), 1)
+
+    def test_missing_source_account_does_not_call_api(self):
+        api.settings.SHAM_CASH_TRANSFER_SOURCE_ACCOUNT_ADDRESS = ""
+        with patch.object(api.aiohttp, "ClientSession") as client_session:
+            result = asyncio.run(api.transfer_shamcash(
+                recipient="recipient-account",
+                amount="10",
+                currency="SYP",
+                idempotency_key=str(uuid.uuid4()),
+                request_id=39,
+            ))
+        self.assertEqual(result["reason"], "not_configured")
+        client_session.assert_not_called()
+
+
+class ShamCashTransferKeyboardTests(unittest.TestCase):
+    def test_uncertain_result_does_not_offer_rejection_or_refund(self):
+        keyboard = admin._shamcash_transfer_keyboard(42, uncertain=True)
+        callback_data = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+        self.assertIn("transfer_withdraw_42", callback_data)
+        self.assertIn("manual_confirm_withdraw_42", callback_data)
+        self.assertNotIn("reject_withdraw_42", callback_data)
+
+    def test_definite_failure_can_be_retried_or_rejected(self):
+        keyboard = admin._shamcash_transfer_keyboard(43, uncertain=False)
+        callback_data = [button.callback_data for row in keyboard.inline_keyboard for button in row]
+        self.assertIn("transfer_withdraw_43", callback_data)
+        self.assertIn("reject_withdraw_43", callback_data)
+        self.assertNotIn("manual_confirm_withdraw_43", callback_data)
+
+
+class FakeRepositoryCursor:
+    def __init__(self, tx):
+        self.tx = tx
+        self.queries = []
+
+    def execute(self, query, params=None):
+        self.queries.append((query, params))
+
+    def fetchone(self):
+        return self.tx
+
+    def close(self):
+        pass
+
+
+class FakeRepositoryConnection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+        self.rolled_back = False
+
+    def cursor(self):
+        return self._cursor
+
+    def rollback(self):
+        self.rolled_back = True
+
+
+class ShamCashWithdrawalRefundGuardTests(unittest.TestCase):
+    def test_rejection_never_refunds_when_payout_may_have_landed(self):
+        from database import repository
+
+        for transfer_state in ("processing", "uncertain", "succeeded", "manual_confirmed"):
+            with self.subTest(transfer_state=transfer_state):
+                cursor = FakeRepositoryCursor({
+                    "type": "withdraw_bot",
+                    "status": "pending",
+                    "withdraw_transfer_state": transfer_state,
+                })
+                connection = FakeRepositoryConnection(cursor)
+                with patch.object(repository.DatabaseManager, "get_connection", return_value=connection), \
+                        patch.object(repository.DatabaseManager, "put_connection"):
+                    result = repository.reject_withdraw_transaction_atomic(51, 99, "test")
+
+                self.assertFalse(result["success"])
+                self.assertEqual(result["reason"], "transfer_may_have_landed")
+                self.assertTrue(connection.rolled_back)
+                self.assertEqual(len(cursor.queries), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

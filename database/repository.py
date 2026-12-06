@@ -3,6 +3,7 @@ import logging
 import secrets
 import time
 import random
+import uuid
 from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 from psycopg2.extras import Json
@@ -688,7 +689,10 @@ def consume_user_wheel_withdraw_commission(telegram_id):
         (str(telegram_id),))
 
 
-def create_withdraw_transaction_atomic(telegram_id, amount, payment_method=None, transfer_number=None):
+def create_withdraw_transaction_atomic(
+    telegram_id, amount, payment_method=None, transfer_number=None,
+    withdraw_recipient=None, withdraw_net_amount=None, withdraw_currency=None,
+):
     """إنشاء طلب سحب مع خصم الرصيد بشكل ذري وآمن.
 
     تنفّذ هذه الدالة الخطوات الحساسة داخل transaction واحدة:
@@ -706,9 +710,22 @@ def create_withdraw_transaction_atomic(telegram_id, amount, payment_method=None,
     cursor = None
     tid = str(telegram_id)
     amount_int = int(float(amount))
+    method = str(payment_method or '').strip().lower()
+    is_shamcash = method in {'sham_syp', 'sham_usd'}
+    payout_amount = Decimal(str(withdraw_net_amount or 0)) if is_shamcash else None
+    payout_currency = str(withdraw_currency or '').strip().upper() if is_shamcash else None
+    payout_recipient = str(withdraw_recipient or '').strip() if is_shamcash else None
 
-    if str(payment_method or '').strip().lower() == 'mtn':
+    if method == 'mtn':
         return {'success': False, 'reason': 'unsupported_payment_method', 'message': 'MTN Cash is no longer supported'}
+
+    if is_shamcash and (
+        not payout_recipient or payout_amount <= 0
+        or payout_currency not in {'SYP', 'USD'}
+        or (method == 'sham_syp' and payout_currency != 'SYP')
+        or (method == 'sham_usd' and payout_currency != 'USD')
+    ):
+        return {'success': False, 'reason': 'invalid_payout_details', 'message': 'Invalid Sham Cash payout details'}
 
     if amount_int <= 0:
         return {'success': False, 'reason': 'invalid_amount', 'message': 'Invalid withdraw amount'}
@@ -774,11 +791,20 @@ def create_withdraw_transaction_atomic(telegram_id, amount, payment_method=None,
 
         cursor.execute(
             """
-            INSERT INTO transactions (user_telegram_id, type, payment_method, amount, transfer_number, status)
-            VALUES (%s, 'withdraw_bot', %s, %s, %s, 'pending')
+            INSERT INTO transactions (
+                user_telegram_id, type, payment_method, amount, transfer_number, status,
+                withdraw_recipient, withdraw_net_amount, withdraw_currency,
+                withdraw_idempotency_key, withdraw_transfer_state
+            )
+            VALUES (%s, 'withdraw_bot', %s, %s, %s, 'pending', %s, %s, %s, %s, %s)
             RETURNING id
             """,
-            (tid, payment_method, amount_int, transfer_number)
+            (
+                tid, payment_method, amount_int, transfer_number,
+                payout_recipient, payout_amount, payout_currency,
+                uuid.uuid4() if is_shamcash else None,
+                'ready' if is_shamcash else 'not_applicable',
+            )
         )
         tx_row = cursor.fetchone()
         tx_id = tx_row[0]
@@ -790,12 +816,246 @@ def create_withdraw_transaction_atomic(telegram_id, amount, payment_method=None,
             'old_balance': old_balance,
             'new_balance': new_balance,
             'amount': amount_int,
+            'withdraw_recipient': payout_recipient,
+            'withdraw_net_amount': payout_amount,
+            'withdraw_currency': payout_currency,
         }
     except Exception as e:
         if conn:
             conn.rollback()
         logger.error(f"Atomic withdraw transaction error: {e}")
         return {'success': False, 'reason': 'error', 'message': str(e)}
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            DatabaseManager.put_connection(conn)
+
+
+def _transaction_row_as_dict(cursor, row):
+    if row is None:
+        return None
+    if isinstance(row, dict):
+        return dict(row)
+    return {description[0]: value for description, value in zip(cursor.description, row)}
+
+
+def claim_shamcash_withdraw_transfer(tx_id):
+    """Atomically claim a pending Sham Cash payout and return its fixed payload."""
+    conn = None
+    cursor = None
+    try:
+        conn = DatabaseManager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
+        tx = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not tx or tx.get('type') != 'withdraw_bot' or tx.get('status') != 'pending':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_pending'}
+        method = str(tx.get('payment_method') or '').lower()
+        if method not in {'sham_syp', 'sham_usd'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'wrong_method'}
+        state = str(tx.get('withdraw_transfer_state') or 'ready').lower()
+        if state == 'processing':
+            updated_at = tx.get('withdraw_transfer_updated_at')
+            cursor.execute(
+                "SELECT %s::timestamptz IS NULL OR %s::timestamptz < CURRENT_TIMESTAMP - INTERVAL '2 minutes'",
+                (updated_at, updated_at),
+            )
+            stale_row = cursor.fetchone()
+            if not stale_row or not stale_row[0]:
+                conn.rollback()
+                return {'success': False, 'reason': 'in_progress'}
+            # Recovery remains an explicit admin click and reuses the same key and payload.
+            state = 'uncertain'
+        if state == 'not_applicable':
+            conn.rollback()
+            return {'success': False, 'reason': 'missing_payout_data'}
+        if state in {'succeeded', 'manual_confirmed'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'already_transferred'}
+        if state not in {'ready', 'failed', 'uncertain'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'invalid_transfer_state'}
+        if not tx.get('withdraw_recipient') or not tx.get('withdraw_idempotency_key'):
+            conn.rollback()
+            return {'success': False, 'reason': 'missing_payout_data'}
+        try:
+            payout_amount = Decimal(str(tx.get('withdraw_net_amount')))
+        except (InvalidOperation, TypeError, ValueError):
+            conn.rollback()
+            return {'success': False, 'reason': 'invalid_payout_amount'}
+        currency = str(tx.get('withdraw_currency') or '').upper()
+        if payout_amount <= 0 or currency not in {'SYP', 'USD'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'invalid_payout_data'}
+        cursor.execute(
+            """UPDATE transactions
+               SET withdraw_transfer_state = 'processing',
+                   withdraw_transfer_attempts = COALESCE(withdraw_transfer_attempts, 0) + 1,
+                   withdraw_transfer_message = NULL,
+                   withdraw_transfer_updated_at = CURRENT_TIMESTAMP
+               WHERE id = %s AND status = 'pending'
+               RETURNING *""",
+            (int(tx_id),),
+        )
+        claimed = _transaction_row_as_dict(cursor, cursor.fetchone())
+        conn.commit()
+        return {'success': True, 'transaction': claimed}
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        logger.error("claim_shamcash_withdraw_transfer failed for tx %s: %s", tx_id, type(exc).__name__)
+        return {'success': False, 'reason': 'database_error'}
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            DatabaseManager.put_connection(conn)
+
+
+def update_shamcash_withdraw_transfer_state(tx_id, state, message=None):
+    if state not in {'failed', 'uncertain'}:
+        return False
+    return DatabaseManager.execute_query(
+        """UPDATE transactions
+           SET withdraw_transfer_state = %s,
+               withdraw_transfer_message = %s,
+               withdraw_transfer_updated_at = CURRENT_TIMESTAMP
+           WHERE id = %s AND type = 'withdraw_bot' AND status = 'pending'
+             AND withdraw_transfer_state = 'processing'""",
+        (state, str(message or '')[:300], int(tx_id)),
+    )
+
+
+def complete_shamcash_withdraw_transfer_atomic(tx_id, reviewed_by, message=None):
+    """Mark transfer and withdrawal approved together, only from a claimed state."""
+    conn = None
+    cursor = None
+    try:
+        conn = DatabaseManager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
+        tx = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not tx or tx.get('type') != 'withdraw_bot' or tx.get('status') != 'pending':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_pending'}
+        if str(tx.get('withdraw_transfer_state') or '') != 'processing':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_processing'}
+        cursor.execute(
+            """UPDATE transactions
+               SET status = 'approved', reviewed_by = %s, reviewed_at = CURRENT_TIMESTAMP,
+                   withdraw_transfer_state = 'succeeded', withdraw_transfer_message = %s,
+                   withdraw_transfer_updated_at = CURRENT_TIMESTAMP
+               WHERE id = %s AND status = 'pending' AND withdraw_transfer_state = 'processing'
+               RETURNING *""",
+            (str(reviewed_by), str(message or 'Transfer confirmed')[:300], int(tx_id)),
+        )
+        approved = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not approved:
+            conn.rollback()
+            return {'success': False, 'reason': 'state_changed'}
+        conn.commit()
+        return {'success': True, 'transaction': approved}
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        logger.error("complete_shamcash_withdraw_transfer_atomic failed for tx %s: %s", tx_id, type(exc).__name__)
+        return {'success': False, 'reason': 'database_error'}
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            DatabaseManager.put_connection(conn)
+
+
+def manually_confirm_uncertain_shamcash_withdraw(tx_id, reviewed_by):
+    """Close an ambiguous payout only after a human verifies the provider ledger."""
+    conn = None
+    cursor = None
+    try:
+        conn = DatabaseManager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
+        tx = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not tx or tx.get('type') != 'withdraw_bot' or tx.get('status') != 'pending':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_pending'}
+        if str(tx.get('withdraw_transfer_state') or '') != 'uncertain':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_uncertain'}
+        cursor.execute(
+            """UPDATE transactions
+               SET status = 'approved', reviewed_by = %s, reviewed_at = CURRENT_TIMESTAMP,
+                   withdraw_transfer_state = 'manual_confirmed',
+                   withdraw_transfer_message = 'Manually confirmed by admin',
+                   withdraw_transfer_updated_at = CURRENT_TIMESTAMP
+               WHERE id = %s AND status = 'pending' AND withdraw_transfer_state = 'uncertain'
+               RETURNING *""",
+            (str(reviewed_by), int(tx_id)),
+        )
+        approved = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not approved:
+            conn.rollback()
+            return {'success': False, 'reason': 'state_changed'}
+        conn.commit()
+        return {'success': True, 'transaction': approved}
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        logger.error("manually_confirm_uncertain_shamcash_withdraw failed for tx %s: %s", tx_id, type(exc).__name__)
+        return {'success': False, 'reason': 'database_error'}
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            DatabaseManager.put_connection(conn)
+
+
+def reject_withdraw_transaction_atomic(tx_id, reviewed_by, reason):
+    """Reject and refund once, refusing while an external payout may have landed."""
+    conn = None
+    cursor = None
+    try:
+        conn = DatabaseManager.get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM transactions WHERE id = %s FOR UPDATE", (int(tx_id),))
+        tx = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not tx or tx.get('type') != 'withdraw_bot' or tx.get('status') != 'pending':
+            conn.rollback()
+            return {'success': False, 'reason': 'not_pending'}
+        transfer_state = str(tx.get('withdraw_transfer_state') or 'not_applicable')
+        if transfer_state in {'processing', 'uncertain', 'succeeded', 'manual_confirmed'}:
+            conn.rollback()
+            return {'success': False, 'reason': 'transfer_may_have_landed'}
+        cursor.execute(
+            """UPDATE transactions
+               SET status = 'rejected', rejection_reason = %s,
+                   reviewed_by = %s, reviewed_at = CURRENT_TIMESTAMP
+               WHERE id = %s AND status = 'pending'
+               RETURNING *""",
+            (str(reason), str(reviewed_by), int(tx_id)),
+        )
+        rejected = _transaction_row_as_dict(cursor, cursor.fetchone())
+        if not rejected:
+            conn.rollback()
+            return {'success': False, 'reason': 'state_changed'}
+        cursor.execute(
+            "UPDATE users SET bot_balance = bot_balance + %s WHERE telegram_id = %s RETURNING bot_balance",
+            (int(Decimal(str(tx.get('amount') or 0))), str(tx.get('user_telegram_id'))),
+        )
+        if not cursor.fetchone():
+            conn.rollback()
+            return {'success': False, 'reason': 'user_missing'}
+        conn.commit()
+        return {'success': True, 'transaction': rejected}
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        logger.error("reject_withdraw_transaction_atomic failed for tx %s: %s", tx_id, type(exc).__name__)
+        return {'success': False, 'reason': 'database_error'}
     finally:
         if cursor:
             cursor.close()

@@ -4534,9 +4534,6 @@ def spin_wheel_wallet_atomic(telegram_id):
         cursor.execute("SELECT 1 FROM users WHERE telegram_id = %s FOR UPDATE", (str(telegram_id),))
         if not cursor.fetchone():
             conn.rollback(); return {'ok': False, 'reason': 'user_not_found'}
-        eligible, total_deposits = _wheel_deposit_eligibility(cursor, telegram_id)
-        if not eligible:
-            conn.rollback(); return {'ok': False, 'reason': 'deposit_required', 'total_deposits': total_deposits}
         _ensure_wheel_wallet(cursor, telegram_id)
         cursor.execute("SELECT paid_spins, free_spins, luck_boost FROM wheel_wallets WHERE telegram_id = %s FOR UPDATE", (str(telegram_id),))
         wallet = cursor.fetchone() or (0, 0, 0)

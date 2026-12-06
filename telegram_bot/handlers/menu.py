@@ -109,6 +109,28 @@ def get_admin_target_chat_ids():
     return ADMIN_IDS or [str(settings.ADMIN_ID)]
 
 
+async def _send_deposit_review_alert(bot, target_chat, text, keyboard, photo_id=None):
+    async def send_to(chat_id):
+        if photo_id:
+            await bot.send_photo(chat_id=chat_id, photo=photo_id, caption=text, reply_markup=keyboard, parse_mode="HTML")
+        else:
+            await bot.send_message(chat_id=chat_id, text=text, reply_markup=keyboard, parse_mode="HTML")
+
+    if target_chat:
+        try:
+            await send_to(target_chat)
+            return
+        except Exception as channel_error:
+            logger.error("Failed to post deposit review to channel %s: %s", target_chat, channel_error)
+
+    # Channel absent or unavailable: ensure that review actions still reach admins privately.
+    for admin_id in get_admin_target_chat_ids():
+        try:
+            await send_to(admin_id)
+        except Exception as admin_error:
+            logger.warning("Failed to send fallback deposit review to admin %s: %s", admin_id, admin_error)
+
+
 async def notify_admins(bot, text, reply_markup=None, parse_mode="HTML"):
     for admin_id in get_admin_target_chat_ids():
         try:
@@ -2299,24 +2321,8 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             )
         admin_keyboard = InlineKeyboardMarkup(inline_keyboard=admin_keyboard_rows)
 
-        # تُوجّه طلبات النقد إلى قناة المزود الخاصة إن ضُبطت، وإلا فقناة الإيداع العامة.
-        try:
-            if target_chat:
-                if photo_id:
-                    await callback.bot.send_photo(chat_id=target_chat, photo=photo_id, caption=admin_text, reply_markup=admin_keyboard, parse_mode="HTML")
-                else:
-                    await callback.bot.send_message(chat_id=target_chat, text=admin_text, reply_markup=admin_keyboard, parse_mode="HTML")
-            else:
-                for admin_id in get_admin_target_chat_ids():
-                    try:
-                        if photo_id:
-                            await callback.bot.send_photo(chat_id=admin_id, photo=photo_id, caption=admin_text, reply_markup=admin_keyboard, parse_mode="HTML")
-                        else:
-                            await callback.bot.send_message(chat_id=admin_id, text=admin_text, reply_markup=admin_keyboard, parse_mode="HTML")
-                    except Exception as inner_e:
-                        logger.warning(f"Failed to notify admin {admin_id}: {inner_e}")
-        except Exception as e:
-            logger.error(f"Failed to post to deposit channel/admin: {e}")
+        # Try the configured channel first; if Telegram rejects it, privately notify admins instead.
+        await _send_deposit_review_alert(callback.bot, target_chat, admin_text, admin_keyboard, photo_id)
 
         await send_log_message(
         callback.bot,

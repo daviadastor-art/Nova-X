@@ -4,7 +4,23 @@ from unittest.mock import AsyncMock, patch
 
 import database.repository as repo
 from telegram_bot.button_editor import button_key
-from telegram_bot.handlers import admin
+from telegram_bot.handlers import admin, menu
+
+
+class DepositReviewDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_channel_send_failure_falls_back_to_admin_private_message(self):
+        bot = SimpleNamespace(send_message=AsyncMock(side_effect=[RuntimeError('bot is not an administrator'), None]))
+        keyboard = object()
+
+        with patch.object(menu, 'get_admin_target_chat_ids', return_value=['8312300160']):
+            await menu._send_deposit_review_alert(bot, '-1001234567890', 'review text', keyboard)
+
+        self.assertEqual(bot.send_message.await_count, 2)
+        first_call, fallback_call = bot.send_message.await_args_list
+        self.assertEqual(first_call.kwargs['chat_id'], '-1001234567890')
+        self.assertEqual(fallback_call.kwargs['chat_id'], '8312300160')
+        self.assertEqual(fallback_call.kwargs['text'], 'review text')
+        self.assertIs(fallback_call.kwargs['reply_markup'], keyboard)
 
 
 class ManualDepositRecheckTests(unittest.IsolatedAsyncioTestCase):

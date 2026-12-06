@@ -580,6 +580,11 @@ def format_deposit_admin_message(tx_id, telegram_id, username, amount, currency,
     return msg
 
 
+async def _get_deposit_review_user_record(telegram_id):
+    """Fetch the user row before indexing it; asyncio.to_thread returns a coroutine."""
+    return await asyncio.to_thread(repo.get_user, telegram_id) or {}
+
+
 def format_withdraw_admin_message(tx_id, telegram_id, username, entered_syp, gateway, recipient, gross_label, commission_label, net_label, user_balance_before, player_id=None, ichancy_username=None):
     username_text = f"@{username}" if username else "بدون معرف"
     gateway_labels = {
@@ -2269,6 +2274,7 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
 
         await callback.message.answer(success_text, reply_markup=get_user_menu_keyboard(callback.from_user.id), parse_mode="HTML")
 
+        user_record = await _get_deposit_review_user_record(telegram_id)
         admin_text = format_deposit_admin_message(
             tx_id=tx_id,
             telegram_id=telegram_id,
@@ -2278,9 +2284,9 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
             gateway=gateway,
             transfer_number=transfer_number,
             amount_syp=amount_to_save_syp,
-            user_balance=await asyncio.to_thread(repo.get_user, telegram_id)['bot_balance'],
-            player_id=await asyncio.to_thread(repo.get_user, telegram_id).get('player_id'),
-            ichancy_username=await asyncio.to_thread(repo.get_user, telegram_id).get('ichancy_username')
+            user_balance=user_record.get('bot_balance', 0),
+            player_id=user_record.get('player_id'),
+            ichancy_username=user_record.get('ichancy_username')
         )
         if cashier_profile_name:
             admin_text += f"\n🧑‍💼 <b>مشرف الاستلام:</b> <code>{cashier_profile_name}</code>"

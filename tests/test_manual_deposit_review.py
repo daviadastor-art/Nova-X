@@ -8,6 +8,14 @@ from telegram_bot.handlers import admin, menu
 
 
 class DepositReviewDeliveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_deposit_review_user_record_is_awaited_before_use(self):
+        expected = {'bot_balance': 123, 'player_id': '77', 'ichancy_username': 'player'}
+        with patch.object(menu.repo, 'get_user', return_value=expected) as get_user:
+            result = await menu._get_deposit_review_user_record('12345')
+
+        get_user.assert_called_once_with('12345')
+        self.assertEqual(result, expected)
+
     def test_shamcash_environment_group_overrides_stale_database_channel(self):
         with (
             patch.object(menu.repo, 'get_bot_settings', return_value={

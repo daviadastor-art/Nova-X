@@ -221,17 +221,23 @@ def premium_button(*, text: str, **kwargs):
     )
     base_text = str(text)
     base_style = _button_style(text, kwargs)
+    base_icon_id = kwargs.get("icon_custom_emoji_id") or _icon_for_text(base_text)
     register_button(
         base_key,
         base_text,
         base_style,
         text_editable=not callback_has_dynamic_payload(callback),
+        icon_custom_emoji_id=base_icon_id,
     )
     override = get_button_override(base_key)
     if "text" in override:
         text = override["text"]
         kwargs.pop("icon_custom_emoji_id", None)
-    requested_icon = kwargs.pop("icon_custom_emoji_id", None) or _icon_for_text(text)
+    if "icon_custom_emoji_id" in override:
+        kwargs.pop("icon_custom_emoji_id", None)
+        requested_icon = override["icon_custom_emoji_id"] or _icon_for_text(text)
+    else:
+        requested_icon = kwargs.pop("icon_custom_emoji_id", None) or _icon_for_text(text)
     icon_id = requested_icon if CUSTOM_EMOJI_BUTTONS_ENABLED else None
     kwargs["style"] = override.get("style", base_style)
     if icon_id:

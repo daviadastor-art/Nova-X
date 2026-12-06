@@ -72,15 +72,30 @@ def _group_id(base_keys: list[str]) -> str:
     return hashlib.sha256(signature.encode("utf-8")).hexdigest()[:20]
 
 
-def register_button(base_key: str | None, text: str, style: str | None, *, text_editable: bool = True):
+def register_button(
+    base_key: str | None,
+    text: str,
+    style: str | None,
+    *,
+    text_editable: bool = True,
+    icon_custom_emoji_id: str | None = None,
+):
     if not base_key:
         return
     current = _SEEN_BUTTONS.get(base_key)
     if current is None:
-        _SEEN_BUTTONS[base_key] = {"key": base_key, "text": str(text), "style": style or "primary", "text_editable": text_editable}
+        _SEEN_BUTTONS[base_key] = {
+            "key": base_key,
+            "text": str(text),
+            "style": style or "primary",
+            "text_editable": text_editable,
+            "icon_custom_emoji_id": icon_custom_emoji_id,
+        }
     else:
         # Keep the first source label as the reset/default value.
         current["text_editable"] = bool(current.get("text_editable", True) and text_editable)
+        if not current.get("icon_custom_emoji_id") and icon_custom_emoji_id:
+            current["icon_custom_emoji_id"] = icon_custom_emoji_id
 
 
 def get_button_override(base_key: str | None) -> dict:
@@ -143,6 +158,7 @@ def make_keyboard_markup(inline_keyboard, **kwargs):
                     "text": str(getattr(button, "text", source.get("text", key))),
                     "style": str(getattr(button, "style", None) or source.get("style", "primary")),
                     "text_editable": bool(source.get("text_editable", True)),
+                    "icon_custom_emoji_id": source.get("icon_custom_emoji_id"),
                 }
         if existing is None:
             _SEEN_KEYBOARDS[group_id] = {"id": group_id, "rows": item_rows, "buttons": labels}
@@ -174,6 +190,9 @@ def get_editor_catalog() -> dict:
                     "text": str(override.get("text", source["text"])),
                     "style": str(override.get("style", source["style"])),
                     "text_editable": bool(source.get("text_editable", True)),
+                    "icon_custom_emoji_id": override.get(
+                        "icon_custom_emoji_id", source.get("icon_custom_emoji_id")
+                    ),
                 }
         current_rows = (_RUNTIME_CONFIG.get("layouts") or {}).get(group["id"], group["rows"])
         # A keyboard might have been discovered before an override was saved.
@@ -207,6 +226,14 @@ def _sanitize_config(payload: object) -> dict:
             if style not in VALID_STYLES:
                 raise ValueError("invalid button style")
             item["style"] = style
+        if "icon_custom_emoji_id" in value:
+            emoji_id = value["icon_custom_emoji_id"]
+            if emoji_id is None:
+                item["icon_custom_emoji_id"] = None
+            elif isinstance(emoji_id, str) and re.fullmatch(r"[0-9]{1,32}", emoji_id.strip()):
+                item["icon_custom_emoji_id"] = emoji_id.strip()
+            else:
+                raise ValueError("custom emoji ID must contain 1–32 digits")
         if item:
             clean_buttons[key] = item
     clean_layouts = {}

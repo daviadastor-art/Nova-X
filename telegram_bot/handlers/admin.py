@@ -3005,7 +3005,7 @@ async def admin_game_codes_count_message(message: Message, state: FSMContext):
         return
     await state.update_data(game_codes_count=count)
     await message.answer(
-        f"✅ العدد: <b>{count}</b> كود.\n\nأدخل قيمة كل كود بالليرة السورية الجديدة (من <code>1,000</code> إلى <code>10,000,000</code>).",
+        f"✅ العدد: <b>{count}</b> كود.\n\nأدخل قيمة كل كود بالليرة السورية الجديدة (من <code>1</code> إلى <code>10,000,000</code>).",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text="⛔ إلغاء", callback_data="adm_game_codes_cancel")]]),
         parse_mode="HTML",
     )
@@ -3017,9 +3017,9 @@ async def admin_game_codes_amount_message(message: Message, state: FSMContext):
     if not await ensure_admin_message(message, state):
         return
     try:
-        amount = _admin_code_number(message.text, 1000, 10_000_000)
+        amount = _admin_code_number(message.text, 1, 10_000_000)
     except (ValueError, TypeError):
-        await message.answer("⚠️ أدخل قيمة صحيحة بين <code>1,000</code> و<code>10,000,000</code>.", parse_mode="HTML")
+        await message.answer("⚠️ أدخل قيمة صحيحة بين <code>1</code> و<code>10,000,000</code>.", parse_mode="HTML")
         return
     await state.update_data(game_codes_amount=amount)
     await message.answer(

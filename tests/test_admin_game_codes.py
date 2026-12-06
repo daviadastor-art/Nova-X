@@ -64,6 +64,18 @@ class AdminGameCodeTests(unittest.TestCase):
         self.assertTrue(connection.committed)
         self.assertFalse(connection.rolled_back)
 
+    def test_batch_creation_accepts_value_of_34(self):
+        cursor = FakeCursor([(43,)])
+        connection = FakeConnection(cursor)
+        get_connection, put_connection = self._db_patches(connection)
+        with get_connection, put_connection, patch.object(repository.secrets, "token_hex", return_value="ABC123"):
+            result = repository.create_admin_game_code_batch(7, 1, 34, 1)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["amount"], 34)
+        self.assertEqual(result["total_budget"], 34)
+        self.assertTrue(connection.committed)
+
     def test_batch_creation_rolls_back_if_a_code_insert_fails(self):
         cursor = FakeCursor([(42,)], fail_on_execute="INSERT INTO gift_campaign_codes")
         connection = FakeConnection(cursor)

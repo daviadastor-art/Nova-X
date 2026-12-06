@@ -2024,7 +2024,7 @@ def get_gift_campaign_codes(campaign_id):
 def create_admin_game_code_batch(admin_id, code_count, amount, users_per_code):
     """Create unique game-credit codes; value is reserved for the next successful game top-up."""
     count, amount_int, uses = int(code_count), int(amount), int(users_per_code)
-    if not (1 <= count <= 100 and 1000 <= amount_int <= 10_000_000 and 1 <= uses <= 1000):
+    if not (1 <= count <= 100 and 1 <= amount_int <= 10_000_000 and 1 <= uses <= 1000):
         return {'ok': False, 'reason': 'invalid_values'}
     total_budget = count * amount_int * uses
     if total_budget > 1_000_000_000:

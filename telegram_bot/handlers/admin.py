@@ -2379,7 +2379,7 @@ async def process_sptoday_api_key(message: Message, state: FSMContext):
 
     await asyncio.to_thread(repo.set_integration_api_key, "sptoday", value)
     await state.clear()
-    response = "✅ تم حفظ مفتاح SP Today بأمان، ولن يظهر في لوحة الأسعار."
+    response = "✅ تم حفظ مفتاح SP Today، ولن يظهر في لوحة الأسعار."
     if not message_deleted:
         response += " ما قدرت أحذف الرسالة من المحادثة؛ احذفها يدوياً إذا بدك تمسحها من سجل تيليغرام."
     bot_settings = await asyncio.to_thread(repo.get_bot_settings) or {}

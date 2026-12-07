@@ -134,7 +134,7 @@ after = {
 print(f"  📊 مجاميع اليوم:  {before['today_agg']:7.1f}ms → {after['today_agg']:6.1f}ms  (تسريع ×{before['today_agg']/max(after['today_agg'],0.01):.1f})")
 print(f"  📊 المستخدمون الخاملون: {before['inactive']:6.1f}ms → {after['inactive']:6.1f}ms  (×{before['inactive']/max(after['inactive'],0.01):.1f})")
 print(f"  📊 حجم المعتمد:  {before['volume']:7.1f}ms → {after['volume']:6.1f}ms  (×{before['volume']/max(after['volume'],0.01):.1f})")
-check("المؤشرات موجودة بعد التهيئة", all(q("SELECT indexname FROM pg_indexes WHERE indexname=%s", (i,), fetch='one') for i in NEW_INDEXES))
+check("المؤشرات موميغاة بعد التهيئة", all(q("SELECT indexname FROM pg_indexes WHERE indexname=%s", (i,), fetch='one') for i in NEW_INDEXES))
 plan_rows2 = q(f"EXPLAIN {TODAY_AGG}", fetch='all')
 plan2_txt = " | ".join(r.get('QUERY PLAN', '') for r in plan_rows2)
 check("مجاميع اليوم لم تعد تفحص تسلسلياً", 'Seq Scan' not in plan2_txt, plan2_txt[:100])

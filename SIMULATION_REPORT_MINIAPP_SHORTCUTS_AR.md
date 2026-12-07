@@ -30,7 +30,7 @@ python tests/simulate_miniapp_shortcuts.py
 - PASS: توجيه رموز backend الثلاثة.
 - PASS: محاكاة `Telegram.WebApp.openTelegramLink` في صفحتي Mini App.
 - PASS: محاكاة fallback للمتصفح في الصفحتين.
-- PASS: رفض أي action غير موجود في القائمة البيضاء.
+- PASS: رفض أي action غير موميغا في القائمة البيضاء.
 - PASS: فحص الشروط يسبق توجيه الاختصار.
 - PASS: دوال فتح المسارات لا تحتوي أي عملية خصم/إضافة/إنشاء معاملة مالية.
 - PASS: JavaScript الخاص بالاختصارات لا يستدعي API أو Neon.

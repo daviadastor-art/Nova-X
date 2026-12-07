@@ -4056,7 +4056,7 @@ async def adm_close_panel_callback(callback: CallbackQuery):
 
 
 # ================================================================
-# ✨ مسابقات Jude Robert - أزرار القبول/الرفض من القناة
+# ✨ مسابقات Mega - أزرار القبول/الرفض من القناة
 # ================================================================
 
 def get_contest_rejection_reason_keyboard(entry_id: int):

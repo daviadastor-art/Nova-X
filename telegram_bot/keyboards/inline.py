@@ -67,7 +67,7 @@ def get_main_menu_keyboard(is_admin=False):
             premium_button(text="➕ شحن iChancy", callback_data="deposit_game_acc", icon_custom_emoji_id="5949437596621872513")
         ],
         [premium_button(text="🧭 حساب iChancy", callback_data="ichancy_menu")],
-        [premium_button(text="JudeSpin", callback_data="wheel_menu", icon_custom_emoji_id="5859717477860122503", style="success")],
+        [premium_button(text="MegaSpin", callback_data="wheel_menu", icon_custom_emoji_id="5859717477860122503", style="success")],
         [
             premium_button(text="🧧 إهداء رصيد", callback_data="gift_send"),
             premium_button(text="🎟️ كود هدية", callback_data="gift_redeem")
@@ -85,7 +85,7 @@ def get_main_menu_keyboard(is_admin=False):
             premium_button(text="💬 الشروحات", web_app=WebAppInfo(url=get_guides_url()))
         ],
         [
-            premium_button(text="✨ مسابقات Jude Robert", callback_data="contests_menu"),
+            premium_button(text="✨ مسابقات Mega", callback_data="contests_menu"),
             premium_button(text="🕹️ ألعاب iChancy", web_app=WebAppInfo(url=repo.get_button_link('games_url')))
         ],
         [premium_button(text="🧧 العروض والبونصات", callback_data="offers_menu")],

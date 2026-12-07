@@ -95,7 +95,7 @@ async def _fetch_service(session: aiohttp.ClientSession) -> Dict[str, Any]:
                 "error": "401: مفتاح Render غير صالح."}
     if status == 404:
         return {"ok": False, "configured": True, "status": 404,
-                "error": "404: RENDER_SERVICE_ID غير موجود أو لا يخصّ هذا الحساب."}
+                "error": "404: RENDER_SERVICE_ID غير موميغا أو لا يخصّ هذا الحساب."}
     if status >= 400 or not isinstance(body, dict):
         return {"ok": False, "configured": True, "status": status,
                 "error": f"تعذّر جلب الخدمة (HTTP {status})."}

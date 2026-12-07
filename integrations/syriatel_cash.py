@@ -515,7 +515,7 @@ async def transfer_shamcash(
     headers = {
         "X-Api-Key": token,
         "Accept": "application/json",
-        "User-Agent": "JudeBot-ShamCashPayout/1.0",
+        "User-Agent": "MegaBot-ShamCashPayout/1.0",
     }
     timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT_SECONDS)
     url = f"{BASE_URL}?resource=shamcash&action=transfer"

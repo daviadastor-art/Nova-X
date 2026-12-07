@@ -719,7 +719,7 @@ def create_withdraw_transaction_atomic(
 
     تنفّذ هذه الدالة الخطوات الحساسة داخل transaction واحدة:
     1) قفل صف المستخدم لمنع الضغط المزدوج/التوازي.
-    2) التأكد من عدم وجود طلب سحب معلّق لنفس المستخدم.
+    2) التأكد من عدم وميغا طلب سحب معلّق لنفس المستخدم.
     3) التأكد من كفاية الرصيد.
     4) خصم الرصيد.
     5) إنشاء سجل معاملة السحب بحالة pending.
@@ -2338,7 +2338,7 @@ def redeem_gift(code, receiver_id):
         gift = cursor.fetchone()
         if not gift:
             conn.rollback()
-            return False, "كود الهدية هذا غير موجود!"
+            return False, "كود الهدية هذا غير موميغا!"
 
         gift_id, sender_telegram_id, dedicated_receiver, amount, is_redeemed = gift
         amount_int = int(amount)
@@ -2446,7 +2446,7 @@ def get_bot_settings():
     else:
         settings_dict = DatabaseManager.execute_query_dict("SELECT * FROM bot_settings WHERE id = 1", fetch='one')
     if not settings_dict:
-        # 🛡️ حماية: ضمان وجود السجل الافتراضي قبل أي استخدام
+        # 🛡️ حماية: ضمان وميغا السجل الافتراضي قبل أي استخدام
         DatabaseManager.execute_query(
             "INSERT INTO bot_settings (id, exchange_rate, usd_buy_rate, usd_sell_rate, withdraw_commission, agent_balance, game_min_deposit_syp, agent_revenue_percent, min_deposit_syp, min_deposit_usd, min_withdraw_syp, min_withdraw_usd, syp_version) "
             "VALUES (1, 1, 14000, 15000, 10, 0, 20000, 30, 20000, 5, 25000, 10, 'new') ON CONFLICT (id) DO NOTHING;"
@@ -2987,7 +2987,7 @@ def get_bonus_rule(rule_id):
 
 
 def update_bonus_rule(rule_id, title=None, percent=None, payment_method=None, min_amount_syp=None, max_bonus_syp=None, first_deposit_only=None):
-    """تحديث عرض بونص موجود."""
+    """تحديث عرض بونص موميغا."""
     rule = get_bonus_rule(rule_id)
     if not rule:
         return False
@@ -5898,7 +5898,7 @@ def get_lb_last_refresh():
 
 
 def insert_leaderboard_result(week_start, rank, player_id, telegram_id, username, weekly_turnover, prize_syp):
-    """أرشفة نتيجة لاعب لأسبوع معيّن. يعيد id عند الإدراج أو None لو موجودة مسبقاً (Idempotent)."""
+    """أرشفة نتيجة لاعب لأسبوع معيّن. يعيد id عند الإدراج أو None لو موميغاة مسبقاً (Idempotent)."""
     row = DatabaseManager.execute_query(
         """
         INSERT INTO turnover_leaderboard_results (week_start, rank, player_id, telegram_id, username, weekly_turnover, prize_syp)
@@ -5948,7 +5948,7 @@ def rollover_leaderboard_baselines(new_cycle_start):
 
 def get_lb_last_results(week_start=None, limit=10):
     """آخر أسبوع مؤرشف مع نتائجه (مرتبة).
-    إذا لم تُمرّر week_start نجلب أحدث أسبوع موجود في الأرشيف."""
+    إذا لم تُمرّر week_start نجلب أحدث أسبوع موميغا في الأرشيف."""
     if week_start is None:
         row = DatabaseManager.execute_query("SELECT MAX(week_start) FROM turnover_leaderboard_results", fetch='one')
         if not row or not row[0]:

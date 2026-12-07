@@ -56,7 +56,7 @@ AI_ACTION_KEYWORDS = {
     "gift_redeem": ("كود هدية", "كود هديه", "استرداد كود", "استخدم كود", "تفعيل كود", "استبدال كود هدية", "عندي كود", "redeem code"),
     "referrals": ("احالات", "دعوة اصدقاء", "ادعو صديق", "رابط الدعوة", "رابط الاحالة", "كود احالة", "ارباح الاحالات", "referral", "invite friends"),
     "history": ("سجل العمليات", "سجل المعاملات", "سجل الحساب", "العمليات السابقة", "اخر عملياتي", "تاريخ معاملاتي", "الحركات المالية", "history", "transaction history"),
-    "wheel": ("عجلة الحظ", "عجله الحظ", "لعبة العجلة", "لفه مجانية", "لفة مجانية", "لفاتي", "جرب حظي", "حظي", "فرصتي بالعجلة", "jude spin", "judespin"),
+    "wheel": ("عجلة الحظ", "عجله الحظ", "لعبة العجلة", "لفه مجانية", "لفة مجانية", "لفاتي", "جرب حظي", "حظي", "فرصتي بالعجلة", "mega spin", "megaspin"),
     "contests": ("مسابقة", "مسابقات", "اريد اشترك بمسابقة", "المسابقات", "contest", "competitions"),
     "offers": ("عروض", "العروض", "بونص", "بونصات", "مكافاة", "مكافآت", "كاش باك", "خصم", "bonus", "offers"),
     "leaderboard": ("المتصدرين", "المتصدرون", "ترتيب اللاعبين", "قائمة المتصدرين", "ترتيبي الاسبوعي", "لوحة الصدارة", "leaderboard", "rankings"),
@@ -118,8 +118,8 @@ def get_ai_action_keyboard(question: str):
         "gift_redeem": ("gift_redeem", "استخدام كود هدية"),
         "referrals": ("referral_menu", "الإحالات ودعوة الأصدقاء"),
         "history": ("history_menu", "سجل العمليات"),
-        "wheel": ("wheel_menu", "عجلة الحظ JudeSpin"),
-        "contests": ("contests_menu", "مسابقات Jude Robert"),
+        "wheel": ("wheel_menu", "عجلة الحظ MegaSpin"),
+        "contests": ("contests_menu", "مسابقات Mega"),
         "offers": ("offers_menu", "العروض والبونصات"),
         "leaderboard": ("weekly_leaderboard_menu", "المتصدرون الأسبوعيون"),
         "predictions": ("prediction_cards_menu", "بطاقات التوقع"),
@@ -236,7 +236,7 @@ async def show_main_menu(message: Message, user_id, edit: bool = False, user_rec
     # نستخدم إيموجيات Unicode واضحة دائماً كي لا تختفي البطاقة عند رفض Telegram
     # لوسوم الإيموجيات المخصصة.
     text = (
-        "✨ <b>أهلاً بك في Jude Robert</b>\n"
+        "✨ <b>أهلاً بك في Mega</b>\n"
         "\n"
         "حسابك وخدماتك في مكان واحد — اختر ما تحتاجه من القائمة أدناه.\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
@@ -577,7 +577,7 @@ async def captcha_refresh_callback(callback: CallbackQuery):
 
 
 # ================================================================
-# 🤖 المساعد الذكي «جود» — مدعوم بـ Groq AI
+# 🤖 المساعد الذكي «ميغا» — مدعوم بـ Groq AI
 # ================================================================
 
 def get_ai_welcome_keyboard():
@@ -654,7 +654,7 @@ def format_ai_answer_html(answer: str, intent: str = None, sensitive: bool = Fal
 
 
 AI_WELCOME_TEXT = (
-    "🤖 <b>أهلاً فيك، أنا «جود» — مساعدك الذكي</b>\n\n"
+    "🤖 <b>أهلاً فيك، أنا «ميغا» — مساعدك الذكي</b>\n\n"
     "اكتب طلبك بأسلوبك العادي وأنا بفهمك وبوجّهك للخطوة الصح:\n"
     "• شحن وسحب رصيد البوت\n"
     "• شحن حساب iChancy والسحب منه\n"

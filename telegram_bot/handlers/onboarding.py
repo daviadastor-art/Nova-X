@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 USERNAME_RE = re.compile(r"[a-z0-9]{4,20}")
 PASSWORD_RE = re.compile(r"[A-Za-z0-9!@#$%^&*._\-]{6,32}")
 _NAME_WORDS = ("royal", "lion", "falcon", "nova", "ace", "star", "wolf", "king", "storm", "blaze")
-_DUPLICATE_MARKERS = ('already exists', 'already registered', 'duplicate', 'مسجل مسبقاً', 'موجود مسبقاً')
+_DUPLICATE_MARKERS = ('already exists', 'already registered', 'duplicate', 'مسجل مسبقاً', 'موميغا مسبقاً')
 
 # حماية من الضغط المزدوج أثناء إنشاء الحساب
 _creating: set[str] = set()

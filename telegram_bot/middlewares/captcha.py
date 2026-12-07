@@ -146,7 +146,7 @@ def clear_captcha(telegram_id: str):
 
 
 def captcha_needs_refresh(telegram_id: str) -> bool:
-    """هل التحدي منتهٍ أو غير موجود أو محلول (يحتاج توليد جديد)؟"""
+    """هل التحدي منتهٍ أو غير موميغا أو محلول (يحتاج توليد جديد)؟"""
     state = _captcha_state.get(str(telegram_id))
     if not state:
         return True

@@ -66,7 +66,7 @@ PREMIUM_EMOJI = {
     "document": "5444856076954520455",   # 🧾 Finance
     "prediction": "5310278924616356636", # 🎯 Finance
     "history": "5274055917766202507",    # 📅 Finance
-    "wheel": "5859717477860122503",      # JudeSpin
+    "wheel": "5859717477860122503",      # MegaSpin
 }
 
 # Prefixes are intentionally explicit. When Telegram accepts the premium
@@ -171,8 +171,8 @@ _CANCEL_WORDS = ("إلغاء", "الغاء", "رفض", "حذف", "إغلاق", "
 _CONFIRM_WORDS = (
     "شحن", "إيداع", "ايداع", "تأكيد", "تاكيد", "موافق", "اعتماد", "إنشاء", "انشاء",
     "إهداء", "اهداء", "العروض", "مسابقات", "مسابقة", "تحميل", "إرسال", "ارسال",
-    "تفعيل", "استخدام كود", "استرداد", "شراء", "ابدأ", "ابدا", "تسجيل", "حفظ", "JudeSpin",
-    "المساعد الذكي", "سؤال جديد", "سؤال آخر", "فتح JudeSpin",
+    "تفعيل", "استخدام كود", "استرداد", "شراء", "ابدأ", "ابدا", "تسجيل", "حفظ", "MegaSpin",
+    "المساعد الذكي", "سؤال جديد", "سؤال آخر", "فتح MegaSpin",
 )
 _WITHDRAW_WORDS = ("سحب", "تحويل للخارج")
 # Callback hints are matched as whole tokens (split on non-alphanumerics) so that

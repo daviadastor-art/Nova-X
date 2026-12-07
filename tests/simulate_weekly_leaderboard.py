@@ -146,7 +146,7 @@ print("=" * 64)
 mine = lb.find_user_rank(snapshots, "13", min_weekly_turnover=100000)  # عمر 50k < 100k
 check("عمر متتبع لكن غير مؤهل", mine["tracked"] and not mine["qualifies"])
 mine2 = lb.find_user_rank(snapshots, "999", min_weekly_turnover=0)
-check("غير موجود → tracked=False", mine2["tracked"] is False and mine2["rank"] is None)
+check("غير موميغا → tracked=False", mine2["tracked"] is False and mine2["rank"] is None)
 mine3 = lb.find_user_rank(snapshots, "12", min_weekly_turnover=100000)
 check("ليلى مركزها 1 ومؤهلة", mine3["rank"] == 1 and mine3["qualifies"])
 

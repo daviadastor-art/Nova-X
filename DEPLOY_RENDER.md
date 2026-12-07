@@ -14,7 +14,7 @@ Render Web Service + aiohttp Webhook
 
 ارفع ملفات المشروع إلى GitHub.
 
-تأكد أن الملفات الأساسية موجودة:
+تأكد أن الملفات الأساسية موميغاة:
 
 ```text
 requirements.txt
@@ -64,7 +64,7 @@ RENDER_EXTERNAL_URL=https://your-service-name.onrender.com
 
 ## 4. متغيرات البيئة
 
-أضف القيم الموجودة في:
+أضف القيم الموميغاة في:
 
 ```text
 env.example
@@ -105,7 +105,7 @@ LOG_CHANNEL_ID
 
 1. أنشئ Project.
 2. انسخ Connection String.
-3. تأكد من وجود:
+3. تأكد من وميغا:
 
 ```text
 sslmode=require

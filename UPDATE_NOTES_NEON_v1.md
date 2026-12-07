@@ -19,7 +19,7 @@
 - جلب البيانات وإرجاعها في JSON
 
 **السبب:** 
-- ربط بيانات Neon مع API الصحة الموجود (`/api/admin/health`).
+- ربط بيانات Neon مع API الصحة الموميغا (`/api/admin/health`).
 
 ### 3. `webapp/dashboard.html`
 **التعديلات:**

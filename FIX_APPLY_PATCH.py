@@ -101,7 +101,7 @@ if __name__ == "__main__":
 3. Render سيعمل deploy تلقائياً
 4. راقب استهلاك Neon بعد 24 ساعة - يجب أن ينخفض من 25h/day إلى 3h/day
 
-للتراجع في حال وجود مشكلة:
+للتراجع في حال وميغا مشكلة:
   cp database/connection.py.backup_neon_fix database/connection.py
   cp telegram_bot/main.py.backup_neon_fix telegram_bot/main.py
 

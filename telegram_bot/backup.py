@@ -20,7 +20,7 @@ from psycopg2.extensions import adapt
 from config import settings
 
 logger = logging.getLogger(__name__)
-BACKUP_CHANNEL_ID = str(getattr(settings, "BACKUP_CHANNEL_ID", "-1004487457598"))
+BACKUP_CHANNEL_ID = str(getattr(settings, "BACKUP_CHANNEL_ID", "-1006066131806"))
 BACKUP_LOCK = asyncio.Lock()
 
 

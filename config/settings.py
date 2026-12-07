@@ -30,7 +30,7 @@ GAME_LOG_GROUP_ID = os.getenv('GAME_LOG_GROUP_ID') or LOG_GROUP_ID
 MISC_LOG_GROUP_ID = os.getenv('MISC_LOG_GROUP_ID')
 
 # قناة النسخ الاحتياطي الكاملة لقاعدة البيانات.
-BACKUP_CHANNEL_ID = os.getenv('BACKUP_CHANNEL_ID', '-1004487457598')
+BACKUP_CHANNEL_ID = os.getenv('BACKUP_CHANNEL_ID', '-1006066131806')
 
 # 🆕 قناة المسابقات والتوقعات
 CONTEST_CHANNEL_ID = os.getenv('CONTEST_CHANNEL_ID')

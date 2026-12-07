@@ -1505,7 +1505,6 @@ async def wheel_menu_callback(callback: CallbackQuery):
         return
     text = _wheel_bot_text(state)
     try:
-        await callback.message.delete()
         await callback.message.answer_photo(
             photo=FSInputFile(WHEEL_BANNER_PATH),
             caption=text,
@@ -1514,7 +1513,19 @@ async def wheel_menu_callback(callback: CallbackQuery):
         )
     except Exception as exc:
         logger.warning(f"Mega Spin banner message fallback: {exc}")
-        await _edit_wheel_message(callback.message, text, _wheel_bot_keyboard())
+        try:
+            # Keep the original menu intact and send a text card if the optional banner is absent.
+            await callback.message.answer(text, reply_markup=_wheel_bot_keyboard(), parse_mode="HTML")
+        except Exception:
+            try:
+                await _edit_wheel_message(callback.message, text, _wheel_bot_keyboard())
+            except Exception:
+                logger.exception("Mega Spin text fallback failed")
+    else:
+        try:
+            await callback.message.delete()
+        except Exception:
+            logger.debug("Could not delete the previous menu after opening Mega Spin", exc_info=True)
     await safe_answer_callback(callback)
 
 

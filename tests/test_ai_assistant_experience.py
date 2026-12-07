@@ -100,6 +100,25 @@ class AIAssistantExperienceTests(unittest.TestCase):
         self.assertIn("👈 اضغط زر «🔹 Syriatel Cash»", answer)
         self.assertNotIn("شحن البوت", answer)
 
+    def test_unspecified_usdt_deposit_offers_only_supported_usdt_networks(self):
+        question = "بدي اشحن usdt"
+        self.assertEqual(get_ai_action_intent(question), "deposit_usdt")
+        keyboard = get_ai_action_keyboard(question)
+        buttons = [button for row in keyboard.inline_keyboard for button in row]
+        self.assertEqual(
+            [button.callback_data for button in buttons],
+            ["ai_pay:deposit_usdt_polygon", "ai_pay:deposit_usdt_trc", "ai_pay:deposit_usdt_bep"],
+        )
+        self.assertEqual(
+            [button.text for button in buttons],
+            ["USDT - Polygon", "USDT - TRC20", "USDT - BEP20"],
+        )
+        answer = enforce_ai_payment_action_line(
+            "🪙 شحن USDT\n\n👈 اضغط زر شحن رصيد البوت للمتابعة.", question
+        )
+        self.assertIn("اختر شبكة USDT المناسبة", answer)
+        self.assertNotIn("شحن رصيد البوت", answer)
+
     def test_link_and_guide_requests_are_classified(self):
         cases = (
             ("افتح ألعاب iChancy", "games"),

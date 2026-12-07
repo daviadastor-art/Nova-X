@@ -146,6 +146,7 @@ INTENT_HINTS = {
     "deposit_usdt_polygon": "المستخدم طلب إيداع رصيد البوت عبر USDT Polygon. الزر يفتح المسار مباشرة؛ قد يتطلب الدفع الإلكتروني إعداداً فعالاً.",
     "deposit_usdt_trc": "المستخدم طلب إيداع رصيد البوت عبر USDT TRC20. الزر يفتح المسار مباشرة؛ لا تطلب منه إرسال أموال قبل مراجعة تفاصيل الطلب.",
     "deposit_usdt_bep": "المستخدم طلب إيداع رصيد البوت عبر USDT BEP20. الزر يفتح المسار مباشرة؛ لا تطلب منه إرسال أموال قبل مراجعة تفاصيل الطلب.",
+    "deposit_usdt": "المستخدم طلب شحن رصيد البوت عبر USDT دون تحديد الشبكة. اعرض له الخيارات الموجودة أسفل الرد: Polygon أو TRC20 أو BEP20، ولا تخمّن الشبكة.",
     "withdraw_syriatel": "المستخدم طلب سحب رصيد البوت عبر Syriatel Cash. الزر يفتح مسار السحب مباشرة؛ لا تؤكد تنفيذ السحب.",
     "withdraw_sham_syp": "المستخدم طلب سحب رصيد البوت عبر Sham Cash بالليرة. الزر يفتح مسار السحب مباشرة؛ لا تؤكد تنفيذه.",
     "withdraw_sham_usd": "المستخدم طلب سحب رصيد البوت عبر Sham Cash بالدولار. الزر يفتح مسار السحب مباشرة؛ لا تؤكد تنفيذه.",
@@ -183,7 +184,7 @@ QUICK_QUESTIONS = {
 FINANCIAL_INTENTS = frozenset({
     "deposit_bot", "withdraw_bot", "deposit_game", "withdraw_game", "gift_send",
     "deposit_syriatel", "deposit_sham_syp", "deposit_sham_usd", "deposit_wish_usd",
-    "deposit_usdt_polygon", "deposit_usdt_trc", "deposit_usdt_bep",
+    "deposit_usdt_polygon", "deposit_usdt_trc", "deposit_usdt_bep", "deposit_usdt",
     "withdraw_syriatel", "withdraw_sham_syp", "withdraw_sham_usd",
     "withdraw_usdt_trc", "withdraw_usdt_bep",
 })

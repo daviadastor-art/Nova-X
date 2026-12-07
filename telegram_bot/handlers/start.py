@@ -54,6 +54,7 @@ AI_ACTION_KEYWORDS = {
     "deposit_usdt_polygon": ("شحن usdt polygon", "اشحن usdt polygon", "ايداع usdt polygon"),
     "deposit_usdt_trc": ("شحن usdt trc", "اشحن usdt trc", "شحن usdt trc20", "اشحن usdt trc20", "ايداع usdt trc20"),
     "deposit_usdt_bep": ("شحن usdt bep", "اشحن usdt bep", "شحن usdt bep20", "اشحن usdt bep20", "ايداع usdt bep20"),
+    "deposit_usdt": ("شحن usdt", "اشحن usdt", "بدي اشحن usdt", "ايداع usdt", "شحن تيثر", "اشحن تيثر", "ايداع تيثر"),
     "withdraw_syriatel": ("سحب سيريتل كاش", "اسحب سيريتل كاش", "سحب سرياتيل كاش", "اسحب سرياتيل كاش", "سحب عبر سيريتل", "اسحب عبر سيريتل كاش", "withdraw syriatel cash"),
     "withdraw_sham_syp": ("سحب شام كاش ليرة", "اسحب شام كاش ليرة", "سحب شام كاش بالليرة", "سحب sham cash syp"),
     "withdraw_sham_usd": ("سحب شام كاش دولار", "اسحب شام كاش دولار", "سحب شام كاش بالدولار", "سحب sham cash usd"),
@@ -90,9 +91,9 @@ AI_PAYMENT_ROUTES = {
     "deposit_sham_syp": ("dep_gate_sham_syp", "📲 Sham Cash (SYP)", "deposit", "syp"),
     "deposit_sham_usd": ("dep_gate_sham_usd", "📲 Sham Cash (USD)", "deposit", "usd"),
     "deposit_wish_usd": ("dep_gate_wish_usd", "💸 Wish Money (USD)", "deposit", "usd"),
-    "deposit_usdt_polygon": ("dep_gate_usdt_polygon", "🪙 USDT - Polygon", "deposit", "usd"),
-    "deposit_usdt_trc": ("dep_gate_usdt_trc", "🪙 USDT - TRC20", "deposit", "usd"),
-    "deposit_usdt_bep": ("dep_gate_usdt_bep", "🪙 USDT - BEP20", "deposit", "usd"),
+    "deposit_usdt_polygon": ("dep_gate_usdt_polygon", "USDT - Polygon", "deposit", "usd"),
+    "deposit_usdt_trc": ("dep_gate_usdt_trc", "USDT - TRC20", "deposit", "usd"),
+    "deposit_usdt_bep": ("dep_gate_usdt_bep", "USDT - BEP20", "deposit", "usd"),
     "withdraw_syriatel": ("wit_gate_syriatel", "🔹 Syriatel Cash", "withdraw", "syp"),
     "withdraw_sham_syp": ("wit_gate_sham_syp", "📲 Sham Cash (SYP)", "withdraw", "syp"),
     "withdraw_sham_usd": ("wit_gate_sham_usd", "📲 Sham Cash (USD)", "withdraw", "usd"),
@@ -138,6 +139,11 @@ def get_ai_action_keyboard(question: str):
         for phrase in (" شو هي ", " ما هي ", " شو يعني ", " اشرح لي ")
     ):
         return None
+    if intent == "deposit_usdt":
+        return InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text=AI_PAYMENT_ROUTES[key][1], callback_data=f"ai_pay:{key}")]
+            for key in ("deposit_usdt_polygon", "deposit_usdt_trc", "deposit_usdt_bep")
+        ])
     payment_route = AI_PAYMENT_ROUTES.get(intent)
     if payment_route:
         _callback_data, label, _flow, _currency = payment_route
@@ -196,7 +202,16 @@ def get_ai_action_keyboard(question: str):
 
 def enforce_ai_payment_action_line(answer: str, question: str) -> str:
     """Keep AI prose aligned with the exact allowlisted payment button shown below it."""
-    route = AI_PAYMENT_ROUTES.get(get_ai_action_intent(question))
+    intent = get_ai_action_intent(question)
+    if intent == "deposit_usdt":
+        lines = (answer or "").strip().splitlines()
+        while lines and not lines[-1].strip():
+            lines.pop()
+        if lines and any(token in lines[-1].casefold() for token in ("👈", "اضغط", "اكبس", "زر ", "كبسة")):
+            lines.pop()
+        lines.append("👈 اختر شبكة USDT المناسبة من الأزرار أدناه: Polygon أو TRC20 أو BEP20.")
+        return "\n".join(lines)
+    route = AI_PAYMENT_ROUTES.get(intent)
     if not route:
         return answer
     _callback_data, label, flow, _currency = route

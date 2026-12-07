@@ -46,7 +46,7 @@ def get_guides_url():
 def get_wheel_url():
     """رابط Mini App عجلة الحظ مع كاسر كاش صريح."""
     base = getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')
-    return f"{base}/wheel?v=jude-wheel-v1"
+    return f"{base}/wheel?v=mega-wheel-v1"
 
 
 def get_main_menu_keyboard(is_admin=False):
@@ -77,8 +77,8 @@ def get_main_menu_keyboard(is_admin=False):
             premium_button(text="🔁 السجل", callback_data="history_menu")
         ],
         [
-            premium_button(text="🗂️ رسالة للإدارة", url=getattr(settings, 'SUPPORT_LINK', 'https://t.me/jooooood')),
-            premium_button(text="📨 تواصل معنا", url=getattr(settings, 'FORCE_SUBSCRIPTION_INVITE_URL', 'https://t.me/Jude_1Jude'))
+            premium_button(text="🗂️ رسالة للإدارة", url=getattr(settings, 'SUPPORT_LINK', 'https://t.me/Mega_1Mega')),
+            premium_button(text="📨 تواصل معنا", url=getattr(settings, 'FORCE_SUBSCRIPTION_INVITE_URL', 'https://t.me/Mega_1Mega'))
         ],
         [
             premium_button(text="📍 الشروط", callback_data="show_terms_only"),

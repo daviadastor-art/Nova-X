@@ -1615,7 +1615,7 @@ async def _notify_oxapay_admin_review(bot, tx, reason):
     tx_id = int(tx.get('id'))
     gateway = html.escape(str(tx.get('payment_network') or tx.get('payment_method') or 'USDT'))
     track_id = html.escape(str(tx.get('oxapay_track_id') or 'غير متوفر'))
-    order_id = html.escape(str(tx.get('oxapay_order_id') or f'JUDE-{tx_id}'))
+    order_id = html.escape(str(tx.get('oxapay_order_id') or f'MEGA-{tx_id}'))
     text = (
         "⚠️ <b>مراجعة يدوية مطلوبة — تعذّر التحقق من OxaPay</b>\n\n"
         f"📍 الطلب: <code>#{tx_id}</code>\n"
@@ -2034,7 +2034,7 @@ async def process_deposit_amount(message: Message, state: FSMContext):
                 await message.reply("⚠️ <b>تعذّر إنشاء طلب الشحن</b>\n\nحاول مجدداً لاحقاً.", parse_mode="HTML")
                 await state.clear()
                 return
-            order_id = f"JUDE-{tx_id}"
+            order_id = f"MEGA-{tx_id}"
             try:
                 payment = await oxapay.create_white_label_payment(
                     amount_usdt=amount_usdt, network=gateway.replace('usdt_', ''),
@@ -2203,7 +2203,7 @@ async def process_deposit_proof(message: Message, state: FSMContext):
         else:
             amount_to_save_syp = amount
 
-    short_tx_code = "JUDE-D-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    short_tx_code = "MEGA-D-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
     await state.update_data(
         photo_id=photo_id,
@@ -2756,7 +2756,7 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
             await safe_answer_callback(callback, "بيانات السحب غير مكتملة.", show_alert=True)
             return
 
-    short_tx_code = "JUDE-W-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    short_tx_code = "MEGA-W-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
     # خصم الرصيد وإنشاء طلب السحب داخل عملية ذرية واحدة في قاعدة البيانات.
     # هذا يمنع الضغط المزدوج ويضمن عدم خصم الرصيد بدون إنشاء طلب.
@@ -4051,7 +4051,7 @@ async def process_gift_amount(message: Message, state: FSMContext):
         await message.answer("⛔ <b>المبلغ أقل من الحد الأدنى</b>\n\nالحد الأدنى لكود الهدية هو 1,000 SYP.", parse_mode="HTML")
         return
 
-    code = "JUDE-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
+    code = "MEGA-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
     success, msg = await asyncio.to_thread(repo.create_gift, str(message.from_user.id), amount, code)
     if not success:
         await message.answer(f"⛔ <b>تعذّر إنشاء كود الهدية</b>\n\n{html.escape(str(msg))}", reply_markup=get_user_menu_keyboard(message.from_user.id), parse_mode="HTML")
@@ -4101,9 +4101,9 @@ async def process_gift_redeem(message: Message, state: FSMContext):
             sender_id = gift_data.get('sender_telegram_id', 'Unknown')
             amount = gift_data.get('amount', 0)
             normalized_code = str(code).strip().upper()
-            if normalized_code.startswith('JUDE-PLAY-'):
+            if normalized_code.startswith('MEGA-PLAY-'):
                 type_label = "🎟️ رصيد مقيّد لشحن اللعبة فقط"
-            elif normalized_code.startswith(('JUDE-BONUS-', 'CAESAR-BONUS-')):
+            elif normalized_code.startswith(('MEGA-BONUS-', 'CAESAR-BONUS-')):
                 type_label = "🧧 بونص لعب غير قابل للسحب"
             else:
                 type_label = "💳 كاش قابل للسحب"

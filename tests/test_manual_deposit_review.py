@@ -249,7 +249,7 @@ class OxaPayAdminRecheckTests(unittest.IsolatedAsyncioTestCase):
         callback = self.callback()
         tx = {
             'id': 52, 'status': 'pending', 'payment_method': 'usdt_trc',
-            'oxapay_track_id': 'track-52', 'oxapay_order_id': 'JUDE-52',
+            'oxapay_track_id': 'track-52', 'oxapay_order_id': 'MEGA-52',
             'user_telegram_id': '1001',
         }
         with (
@@ -266,7 +266,7 @@ class OxaPayAdminRecheckTests(unittest.IsolatedAsyncioTestCase):
         callback = self.callback()
         tx = {
             'id': 52, 'status': 'pending', 'payment_method': 'usdt_trc',
-            'oxapay_track_id': 'track-52', 'oxapay_order_id': 'JUDE-52',
+            'oxapay_track_id': 'track-52', 'oxapay_order_id': 'MEGA-52',
             'user_telegram_id': '1001', 'expected_crypto_amount': '10',
         }
         payment = {

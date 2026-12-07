@@ -1977,7 +1977,7 @@ def create_gift_campaign(name, reward_type, code_mode, reward_amount, max_redemp
         )
         row = cursor.fetchone()
         campaign_id = int(row[0])
-        prefix = 'JUDE-BONUS' if reward_type == 'bonus' else 'JUDE-CASH'
+        prefix = 'MEGA-BONUS' if reward_type == 'bonus' else 'MEGA-CASH'
         code_count = max_uses if code_mode == 'unique' else 1
         per_code_limit = 1 if code_mode == 'unique' else max_uses
         codes = []
@@ -2070,7 +2070,7 @@ def create_admin_game_code_batch(admin_id, code_count, amount, users_per_code):
         batch_id = int(cursor.fetchone()[0])
         codes = []
         for _ in range(count):
-            code = f'JUDE-PLAY-C{batch_id}-{secrets.token_hex(6).upper()}'
+            code = f'MEGA-PLAY-C{batch_id}-{secrets.token_hex(6).upper()}'
             cursor.execute(
                 """INSERT INTO gift_campaign_codes
                    (campaign_id, code, max_redemptions, redemptions_count, is_active)
@@ -2106,7 +2106,7 @@ def get_admin_game_code_batches(limit=20):
                COALESCE(SUM(cc.max_redemptions - cc.redemptions_count), 0) AS remaining_uses
         FROM gift_campaigns c
         JOIN gift_campaign_codes cc ON cc.campaign_id = c.id
-        WHERE cc.code LIKE 'JUDE-PLAY-%%'
+        WHERE cc.code LIKE 'MEGA-PLAY-%%'
         GROUP BY c.id
         ORDER BY c.created_at DESC
         LIMIT %s
@@ -2125,7 +2125,7 @@ def get_admin_game_code_batch(batch_id):
                COALESCE(SUM(cc.max_redemptions - cc.redemptions_count), 0) AS remaining_uses
         FROM gift_campaigns c
         JOIN gift_campaign_codes cc ON cc.campaign_id = c.id
-        WHERE c.id = %s AND cc.code LIKE 'JUDE-PLAY-%%'
+        WHERE c.id = %s AND cc.code LIKE 'MEGA-PLAY-%%'
         GROUP BY c.id
         """,
         (int(batch_id),), fetch='one'
@@ -2137,7 +2137,7 @@ def get_admin_game_code_batch_codes(batch_id):
         """
         SELECT id, code, max_redemptions, redemptions_count, is_active
         FROM gift_campaign_codes
-        WHERE campaign_id = %s AND code LIKE 'JUDE-PLAY-%%'
+        WHERE campaign_id = %s AND code LIKE 'MEGA-PLAY-%%'
         ORDER BY id ASC
         """,
         (int(batch_id),), fetch='all'
@@ -2223,12 +2223,12 @@ def redeem_campaign_code(code, receiver_id):
         if requires_ichancy and not user[1]:
             conn.rollback()
             return {'found': True, 'ok': False, 'reason': 'ichancy_required', 'message': 'هذه الحملة متاحة للمستخدمين الذين لديهم حساب iChancy مرتبط.'}
-        if normalized.startswith(('JUDE-PLAY-', 'JUDE-BONUS-', 'CAESAR-BONUS-')):
+        if normalized.startswith(('MEGA-PLAY-', 'MEGA-BONUS-', 'CAESAR-BONUS-')):
             cursor.execute(
                 """SELECT r.id FROM gift_campaign_redemptions r
                    JOIN gift_campaign_codes cc ON cc.id=r.code_id
                    WHERE r.user_telegram_id=%s
-                     AND (UPPER(cc.code) LIKE 'JUDE-PLAY-%%' OR UPPER(cc.code) LIKE 'JUDE-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
+                     AND (UPPER(cc.code) LIKE 'MEGA-PLAY-%%' OR UPPER(cc.code) LIKE 'MEGA-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
                      AND r.redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                    LIMIT 1""",
                 (receiver_tid,)
@@ -2239,7 +2239,7 @@ def redeem_campaign_code(code, receiver_id):
             cursor.execute(
                 """SELECT id FROM gifts
                    WHERE receiver_telegram_id=%s AND sender_telegram_id LIKE 'ADMIN:%%'
-                     AND (UPPER(code) LIKE 'JUDE-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
+                     AND (UPPER(code) LIKE 'MEGA-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
                      AND redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                    LIMIT 1""",
                 (receiver_tid,)
@@ -2276,7 +2276,7 @@ def redeem_campaign_code(code, receiver_id):
             """,
             (code_id,)
         )
-        if normalized.startswith('JUDE-PLAY-'):
+        if normalized.startswith('MEGA-PLAY-'):
             cursor.execute(
                 """UPDATE users SET promo_pending_balance=COALESCE(promo_pending_balance,0)+%s
                    WHERE telegram_id=%s RETURNING promo_pending_balance""",
@@ -2343,7 +2343,7 @@ def redeem_gift(code, receiver_id):
         gift_id, sender_telegram_id, dedicated_receiver, amount, is_redeemed = gift
         amount_int = int(amount)
         code_upper = normalized_code.upper()
-        is_bonus_gift = code_upper.startswith('JUDE-BONUS-') or code_upper.startswith('CAESAR-BONUS-')
+        is_bonus_gift = code_upper.startswith('MEGA-BONUS-') or code_upper.startswith('CAESAR-BONUS-')
 
         if is_redeemed:
             conn.rollback()
@@ -2362,7 +2362,7 @@ def redeem_gift(code, receiver_id):
                 SELECT id FROM gifts
                 WHERE receiver_telegram_id = %s
                   AND sender_telegram_id LIKE 'ADMIN:%%'
-                  AND (UPPER(code) LIKE 'JUDE-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
+                  AND (UPPER(code) LIKE 'MEGA-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
                   AND redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                 LIMIT 1
                 """,
@@ -2387,7 +2387,7 @@ def redeem_gift(code, receiver_id):
                 """SELECT r.id FROM gift_campaign_redemptions r
                    JOIN gift_campaign_codes cc ON cc.id=r.code_id
                    WHERE r.user_telegram_id=%s
-                     AND (UPPER(cc.code) LIKE 'JUDE-PLAY-%%' OR UPPER(cc.code) LIKE 'JUDE-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
+                     AND (UPPER(cc.code) LIKE 'MEGA-PLAY-%%' OR UPPER(cc.code) LIKE 'MEGA-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
                      AND r.redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                    LIMIT 1""",
                 (receiver_tid,)
@@ -4351,14 +4351,14 @@ def approve_contest_entry(entry_id, reviewed_by=None):
         reward_type = str(contest.get('reward_type') or 'bonus_code')
         if reward_type in ('bonus_code', 'gift_code'):
             import secrets
-            gift_code = f"JUDE-BONUS-{secrets.token_hex(4).upper()}"
+            gift_code = f"MEGA-BONUS-{secrets.token_hex(4).upper()}"
             cursor.execute(
                 "INSERT INTO gifts (sender_telegram_id, receiver_telegram_id, code, amount, is_redeemed) VALUES (%s, %s, %s, %s, FALSE)",
                 (f"CONTEST:{contest.get('id')}:BONUS", str(entry.get('user_telegram_id')), gift_code, reward_amount)
             )
         elif reward_type == 'cash_code':
             import secrets
-            gift_code = f"JUDE-CASH-{secrets.token_hex(4).upper()}"
+            gift_code = f"MEGA-CASH-{secrets.token_hex(4).upper()}"
             cursor.execute(
                 "INSERT INTO gifts (sender_telegram_id, receiver_telegram_id, code, amount, is_redeemed) VALUES (%s, %s, %s, %s, FALSE)",
                 (f"CONTEST:{contest.get('id')}:CASH", str(entry.get('user_telegram_id')), gift_code, reward_amount)
@@ -5227,7 +5227,7 @@ def spin_wheel_wallet_atomic(telegram_id):
             if amount:
                 cursor.execute("UPDATE users SET bot_balance=bot_balance+%s WHERE telegram_id=%s", (amount, str(telegram_id)))
         elif ptype == 'code' and value > 0:
-            gift_code = f"JUDE-CASH-{secrets.token_hex(4).upper()}"
+            gift_code = f"MEGA-CASH-{secrets.token_hex(4).upper()}"
             cursor.execute(
                 "INSERT INTO gifts (sender_telegram_id, receiver_telegram_id, code, amount, is_redeemed) VALUES (%s,%s,%s,%s,FALSE)",
                 (f"WHEEL:{telegram_id}", str(telegram_id), gift_code, value)

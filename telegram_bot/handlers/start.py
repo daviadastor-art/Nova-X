@@ -118,7 +118,7 @@ def get_ai_action_keyboard(question: str):
         "gift_redeem": ("gift_redeem", "استخدام كود هدية"),
         "referrals": ("referral_menu", "الإحالات ودعوة الأصدقاء"),
         "history": ("history_menu", "سجل العمليات"),
-        "wheel": ("wheel_menu", "عجلة الحظ MegaSpin"),
+        "wheel": ("wheel_menu", "عجلة الحظ Mega Spin"),
         "contests": ("contests_menu", "مسابقات Mega"),
         "offers": ("offers_menu", "العروض والبونصات"),
         "leaderboard": ("weekly_leaderboard_menu", "المتصدرون الأسبوعيون"),

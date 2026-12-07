@@ -1432,7 +1432,7 @@ WHEEL_TERMS_PATHS = [
 
 def _wheel_bot_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [premium_button(text="فتح MegaSpin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
+        [premium_button(text="فتح Mega Spin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
         [
             premium_button(text="📜 الشروط والأحكام", callback_data="wheel_terms"),
             premium_button(text="🎁 الجوائز", callback_data="wheel_prizes")
@@ -1444,7 +1444,7 @@ def _wheel_bot_keyboard():
 
 def _wheel_prizes_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [premium_button(text="فتح MegaSpin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
+        [premium_button(text="فتح Mega Spin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
         [
             premium_button(text="📜 الشروط والأحكام", callback_data="wheel_terms"),
             premium_button(text="↩️ العودة للعجلة", callback_data="wheel_menu")
@@ -1474,7 +1474,7 @@ def _wheel_bot_text(state):
 
 
 async def _edit_wheel_message(message, text, reply_markup):
-    """تعديل رسالة MegaSpin سواء كانت نصاً أو صورة مع caption."""
+    """تعديل رسالة Mega Spin سواء كانت نصاً أو صورة مع caption."""
     if getattr(message, 'photo', None):
         return await message.edit_caption(caption=text, reply_markup=reply_markup, parse_mode="HTML")
     return await message.edit_text(text, reply_markup=reply_markup, parse_mode="HTML")
@@ -1496,7 +1496,7 @@ async def wheel_menu_callback(callback: CallbackQuery):
             parse_mode="HTML"
         )
     except Exception as exc:
-        logger.warning(f"MegaSpin banner message fallback: {exc}")
+        logger.warning(f"Mega Spin banner message fallback: {exc}")
         await _edit_wheel_message(callback.message, text, _wheel_bot_keyboard())
     await safe_answer_callback(callback)
 
@@ -1528,7 +1528,7 @@ async def wheel_prizes_callback(callback: CallbackQuery):
         'luck': 'حظ أوفر',
         'nothing': 'حظ أوفر بالمرة القادمة',
     }
-    lines = ["🎁 الجوائز الموجودة في MegaSpin", "", "كل لفة يتم اختيار نتيجتها عشوائياً من الجوائز المفعّلة حالياً:", ""]
+    lines = ["🎁 الجوائز الموجودة في Mega Spin", "", "كل لفة يتم اختيار نتيجتها عشوائياً من الجوائز المفعّلة حالياً:", ""]
     for index, prize in enumerate(prizes, 1):
         label = str(prize.get('label') or 'جائزة')
         kind = type_names.get(prize.get('type'), prize.get('type') or 'جائزة')
@@ -1578,20 +1578,20 @@ async def wheel_buy_confirm_callback(callback: CallbackQuery):
 
 @router.callback_query(F.data == "wheel_terms")
 async def wheel_terms_callback(callback: CallbackQuery):
-    """إرسال صور الشروط والأحكام المرفقة من داخل شاشة MegaSpin."""
+    """إرسال صور الشروط والأحكام المرفقة من داخل شاشة Mega Spin."""
     try:
         await callback.message.answer_media_group([
             InputMediaPhoto(media=FSInputFile(WHEEL_TERMS_PATHS[0])),
             InputMediaPhoto(media=FSInputFile(WHEEL_TERMS_PATHS[1])),
         ])
         await callback.message.answer(
-            "📜 <b>شروط وأحكام MegaSpin</b>\n\nاقرأ الصور المرفقة قبل استخدام العجلة.",
+            "📜 <b>شروط وأحكام Mega Spin</b>\n\nاقرأ الصور المرفقة قبل استخدام العجلة.",
             reply_markup=_wheel_bot_keyboard(),
             parse_mode="HTML",
         )
         await safe_answer_callback(callback, "تم إرسال الشروط والأحكام")
     except Exception as exc:
-        logger.error(f"MegaSpin terms send failed: {exc}", exc_info=True)
+        logger.error(f"Mega Spin terms send failed: {exc}", exc_info=True)
         await safe_answer_callback(callback, "تعذّر إرسال الشروط حالياً.", show_alert=True)
 
 

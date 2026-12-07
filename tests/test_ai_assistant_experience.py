@@ -31,7 +31,7 @@ class AIAssistantExperienceTests(unittest.TestCase):
         self.assertIsNotNone(keyboard)
         self.assertEqual(len(keyboard.inline_keyboard), 2)
         self.assertEqual(keyboard.inline_keyboard[0][0].text, "تواصل مع الدعم")
-        self.assertEqual(keyboard.inline_keyboard[0][0].url, "https://t.me/jooooood")
+        self.assertEqual(keyboard.inline_keyboard[0][0].url, "https://t.me/Mega_1Mega")
         self.assertEqual(keyboard.inline_keyboard[1][0].text, "عرض القائمة الرئيسية")
         self.assertEqual(keyboard.inline_keyboard[1][0].callback_data, "back_to_main_menu")
 
@@ -60,6 +60,27 @@ class AIAssistantExperienceTests(unittest.TestCase):
                 self.assertEqual(get_ai_action_intent(question), intent)
                 keyboard = get_ai_action_keyboard(question)
                 self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, callback_data)
+
+    def test_specific_payment_requests_open_the_matching_safe_payment_route(self):
+        cases = (
+            ("بدي اشحن سرياتيل كاش", "deposit_syriatel"),
+            ("شحن شام كاش بالليرة", "deposit_sham_syp"),
+            ("بدي اشحن شام كاش بالدولار", "deposit_sham_usd"),
+            ("اشحن عبر Wish Money", "deposit_wish_usd"),
+            ("شحن USDT Polygon", "deposit_usdt_polygon"),
+            ("بدي اشحن USDT TRC20", "deposit_usdt_trc"),
+            ("اشحن USDT BEP20", "deposit_usdt_bep"),
+            ("بدي اسحب عبر سيريتل كاش", "withdraw_syriatel"),
+            ("سحب شام كاش ليرة", "withdraw_sham_syp"),
+            ("سحب شام كاش بالدولار", "withdraw_sham_usd"),
+            ("اسحب USDT TRC20", "withdraw_usdt_trc"),
+            ("اسحب USDT BEP20", "withdraw_usdt_bep"),
+        )
+        for question, intent in cases:
+            with self.subTest(question=question):
+                self.assertEqual(get_ai_action_intent(question), intent)
+                keyboard = get_ai_action_keyboard(question)
+                self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, f"ai_pay:{intent}")
 
     def test_link_and_guide_requests_are_classified(self):
         cases = (

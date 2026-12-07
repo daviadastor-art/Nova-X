@@ -23,7 +23,7 @@ from aiogram.types import CallbackQuery, Message
 
 import database.repository as repo
 from ichancy_api.client import ichancy_api_client
-from telegram_bot.handlers.start import send_log_message
+from telegram_bot.game_logs import send_game_log_message
 from telegram_bot.keyboards.premium import PREMIUM_EMOJI, premium_button
 from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
 
@@ -485,7 +485,7 @@ async def _create_account(callback: CallbackQuery, state: FSMContext, user, user
         await bot.send_message(chat_id, success_text, reply_markup=keyboard, parse_mode="HTML")
 
     tg_name = callback.from_user.username or callback.from_user.first_name or "-"
-    await send_log_message(
+    await send_game_log_message(
         bot,
         "🌟 <b>تسجيل لاعب جديد</b>\n\n"
         f"🧑‍💼 تيليغرام: @{html.escape(str(tg_name))}\n"

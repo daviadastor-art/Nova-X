@@ -355,7 +355,7 @@ def build_admin_dashboard_text(bot_settings, is_ichancy_api_alive, total_bot_bal
 
 
 async def send_log_message(bot, text, parse_mode="HTML"):
-    log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
+    log_channel_id = getattr(settings, "MISC_LOG_GROUP_ID", None)
     if not log_channel_id:
         return
     try:

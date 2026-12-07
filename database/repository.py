@@ -51,11 +51,16 @@ def update_user_terms(telegram_id, accepted=True):
 def update_user_ichancy_details(telegram_id, username, password, email, player_id):
     query = """
     UPDATE users
-    SET ichancy_username = %s, ichancy_password = %s, ichancy_email = %s, player_id = %s
+    SET ichancy_username = %s, ichancy_password = %s, ichancy_email = %s, player_id = %s,
+        ichancy_created_at = CASE
+            WHEN NULLIF(TRIM(COALESCE(%s, '')), '') IS NOT NULL
+                THEN COALESCE(ichancy_created_at, CURRENT_TIMESTAMP)
+            ELSE ichancy_created_at
+        END
     WHERE telegram_id = %s
     """
     normalized_player_id = str(player_id) if player_id is not None else None
-    DatabaseManager.execute_query(query, (username, password, email, normalized_player_id, str(telegram_id)))
+    DatabaseManager.execute_query(query, (username, password, email, normalized_player_id, username, str(telegram_id)))
 
 
 def update_user_bot_balance(telegram_id, new_balance):

@@ -248,6 +248,7 @@ class DatabaseManager:
             ichancy_password VARCHAR(100),
             ichancy_email VARCHAR(150),
             player_id VARCHAR(100),
+            ichancy_created_at TIMESTAMP WITH TIME ZONE,
             bot_balance BIGINT DEFAULT 0,
             game_balance BIGINT DEFAULT 0,
             referred_by VARCHAR(50),
@@ -944,6 +945,7 @@ class DatabaseManager:
         """
         alter_users_total_deposits = "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_deposits BIGINT DEFAULT 0;"
         alter_users_vip_tier = "ALTER TABLE users ADD COLUMN IF NOT EXISTS vip_tier INT DEFAULT 0;"
+        alter_users_ichancy_created_at = "ALTER TABLE users ADD COLUMN IF NOT EXISTS ichancy_created_at TIMESTAMP WITH TIME ZONE;"
 
         insert_default_settings = """
         INSERT INTO bot_settings (id, exchange_rate, usd_buy_rate, usd_sell_rate, withdraw_commission, agent_balance)
@@ -1068,6 +1070,7 @@ class DatabaseManager:
             affiliate_weekly_commissions_table,
             alter_users_total_deposits,
             alter_users_vip_tier,
+            alter_users_ichancy_created_at,
             insert_default_settings,
             update_game_bonus_defaults,
             pending_rejections_table,

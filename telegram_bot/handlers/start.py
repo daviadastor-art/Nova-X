@@ -24,6 +24,7 @@ from telegram_bot.middlewares.terms_check import (
     invalidate_subscription_cache,
 )
 from telegram_bot.miniapp_shortcuts import resolve_miniapp_shortcut
+from telegram_bot.game_logs import send_game_log_message
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -168,7 +169,7 @@ def get_user_menu_keyboard(user_id):
 
 async def send_log_message(bot, text, parse_mode="HTML"):
     """إرسال رسالة سجل إلى قناة Log"""
-    log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
+    log_channel_id = getattr(settings, "MISC_LOG_GROUP_ID", None)
     if not log_channel_id:
         return False
     try:
@@ -471,12 +472,24 @@ async def cmd_delete(message: Message):
 @router.callback_query(F.data == "delete_confirm")
 async def delete_confirm_callback(callback: CallbackQuery):
     telegram_id = str(callback.from_user.id)
+    deleted_user = await asyncio.to_thread(repo.get_user, telegram_id) or {}
     await asyncio.to_thread(repo.delete_user_completely, telegram_id)
     # 🌟 (Update 20 / Perf) إبطال كاش قبول الشروط فوراً حتى لا يمر حساب محذوف من الميدلوير
     from telegram_bot.middlewares.terms_check import invalidate_terms_cache
     invalidate_terms_cache(telegram_id)
     from telegram_bot.middlewares.captcha import clear_captcha
     clear_captcha(telegram_id)
+    await send_game_log_message(
+        callback.bot,
+        "🧹 <b>حذف حساب المستخدم من البوت</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 تيليغرام: @{html.escape(str(callback.from_user.username or callback.from_user.first_name or '—'))}\n"
+        f"🔢 Telegram ID: <code>{telegram_id}</code>\n"
+        f"🎮 حساب iChancy المرتبط: <code>{html.escape(str(deleted_user.get('ichancy_username') or '—'))}</code>\n"
+        f"🕹️ Player ID: <code>{html.escape(str(deleted_user.get('player_id') or '—'))}</code>\n"
+        "📌 الإجراء: حُذفت بيانات المستخدم وأرصدته ومعاملاته من البوت.\n"
+        "ℹ️ هذا السجل لا يعني حذف الحساب من منصة iChancy."
+    )
     await callback.message.edit_text(
         "✅ <b>تم حذف حسابك</b>\n\n"
         "انحذفت بيانات الحساب وأرصدته ومعاملاته.\n\n"

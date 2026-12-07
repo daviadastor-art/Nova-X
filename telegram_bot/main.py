@@ -55,6 +55,7 @@ import database.repository as repo
 from neon_metrics import get_neon_metrics
 from render_metrics import get_render_metrics
 from integrations import oxapay
+from telegram_bot.game_logs import format_game_daily_report, send_game_log_message
 
 RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "https://ichancy100.onrender.com")
 WEBHOOK_PATH = "/webhook"
@@ -292,6 +293,39 @@ async def generate_daily_report(bot: Bot):
         bot_settings = await asyncio.to_thread(repo.get_bot_settings)
         agent_balance = int(bot_settings.get('agent_balance', 0))
 
+        game_stats = await asyncio.to_thread(
+            DatabaseManager.execute_query_dict,
+            """SELECT
+                (SELECT COUNT(*) FROM users WHERE created_at::date = CURRENT_DATE) AS new_players,
+                (SELECT COUNT(DISTINCT user_telegram_id) FROM transactions
+                 WHERE type IN ('deposit_to_game', 'withdraw_from_game')
+                   AND status IN ('completed', 'approved') AND created_at::date = CURRENT_DATE) AS active_players,
+                (SELECT COUNT(*) FROM users WHERE ichancy_created_at::date = CURRENT_DATE) AS accounts_created_today,
+                (SELECT COUNT(*) FROM users WHERE NULLIF(TRIM(COALESCE(player_id, '')), '') IS NOT NULL
+                    OR NULLIF(TRIM(COALESCE(ichancy_username, '')), '') IS NOT NULL) AS accounts_total,
+                (SELECT COUNT(*) FROM transactions WHERE type = 'deposit_to_game'
+                    AND status IN ('completed', 'approved') AND created_at::date = CURRENT_DATE) AS game_load_count,
+                (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'deposit_to_game'
+                    AND status IN ('completed', 'approved') AND created_at::date = CURRENT_DATE) AS game_load_amount,
+                (SELECT COUNT(*) FROM transactions WHERE type = 'withdraw_from_game'
+                    AND status IN ('completed', 'approved') AND created_at::date = CURRENT_DATE) AS game_withdraw_count,
+                (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'withdraw_from_game'
+                    AND status IN ('completed', 'approved') AND created_at::date = CURRENT_DATE) AS game_withdraw_amount,
+                (SELECT COUNT(*) FROM transactions WHERE type IN ('deposit_to_game', 'withdraw_from_game')
+                    AND status IN ('completed', 'approved') AND created_at::date = CURRENT_DATE
+                    AND amount >= 1000000) AS large_game_operations,
+                (SELECT COUNT(*) FROM transactions WHERE type = 'deposit_to_game' AND status = 'pending') AS pending_game_load_count,
+                (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'deposit_to_game' AND status = 'pending') AS pending_game_load_amount,
+                (SELECT COALESCE(SUM(bot_balance), 0) FROM users) AS player_wallet_balance,
+                (SELECT COALESCE(SUM(game_balance), 0) FROM users) AS game_wallet_balance""",
+            fetch='one'
+        ) or {}
+        try:
+            game_stats['agent_balance'] = await ichancy_api_client.get_admin_balance()
+        except Exception as balance_error:
+            game_stats['agent_balance'] = None
+            logger.warning("Could not read live iChancy balance for game report: %s", balance_error)
+
         # حساب صافي الربح التقريبي
         deposit_total = float(deposits_today.get('total', 0)) if deposits_today else 0
         withdraw_total = float(withdrawals_today.get('total', 0)) if withdrawals_today else 0
@@ -339,13 +373,12 @@ async def generate_daily_report(bot: Bot):
             except Exception as e:
                 logger.warning(f"Failed to send daily report to {admin_id}: {e}")
 
-        # إرسال سجل
-        log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
-        if log_channel_id:
-            try:
-                await bot.send_message(chat_id=log_channel_id, text=report_text, parse_mode="HTML")
-            except Exception as e:
-                logger.warning(f"Failed to send daily report to log channel: {e}")
+        # التقرير المالي الشامل يبقى خاصاً بالإداريين؛ مجموعة اللعبة تتلقى
+        # تقريراً منفصلاً لا يحتوي مبالغ الإيداعات أو السحوبات المالية.
+        game_report = format_game_daily_report(
+            game_stats, datetime.now().strftime('%Y-%m-%d')
+        )
+        await send_game_log_message(bot, game_report)
 
     except Exception as e:
         logger.error(f"⛔ Daily report generation error: {e}", exc_info=True)
@@ -373,7 +406,7 @@ async def check_agent_balance_and_alert(bot: Bot):
             )
 
             # 🌟 إرسال إلى قناة السجلات
-            log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
+            log_channel_id = getattr(settings, "GAME_LOG_GROUP_ID", None)
             if log_channel_id:
                 try:
                     await bot.send_message(chat_id=log_channel_id, text=alert_text, parse_mode="HTML")
@@ -537,7 +570,7 @@ async def _notify_admins_leaderboard(bot: Bot, text):
         return
     admin_ids = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
     targets = list(admin_ids)
-    log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
+    log_channel_id = getattr(settings, "GAME_LOG_GROUP_ID", None)
     if log_channel_id:
         targets.append(str(log_channel_id))
     for target in targets:
@@ -723,7 +756,7 @@ async def check_agent_balance_periodic(bot: Bot):
 async def notify_agent_balance_increase(bot: Bot, old_balance: int, new_balance: int, added_amount: int):
     """إرسال إشعار عند زيادة رصيد الكاشيرة."""
     try:
-        log_channel_id = getattr(settings, "LOG_GROUP_ID", None)
+        log_channel_id = getattr(settings, "GAME_LOG_GROUP_ID", None)
 
         notification_text = (
             "🪙 <b>تحديث رصيد الكاشيرة</b>\n\n"
@@ -3440,7 +3473,7 @@ async def user_spin_wheel_handler(request):
                     "• تواصل مع المستخدم وأرسل كود هدية مناسب."
                 )
                 targets = []
-                log_channel_id = getattr(settings, 'LOG_GROUP_ID', None)
+                log_channel_id = getattr(settings, 'MISC_LOG_GROUP_ID', None)
                 if log_channel_id:
                     targets.append(log_channel_id)
                 targets += [item.strip() for item in str(getattr(settings, 'ADMIN_IDS', settings.ADMIN_ID)).split(',') if item.strip()]

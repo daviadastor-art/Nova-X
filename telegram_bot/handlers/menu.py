@@ -32,6 +32,7 @@ from telegram_bot.keyboards.inline import (
     get_wheel_url,
 )
 from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
+from telegram_bot.game_logs import send_game_log_message
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -197,7 +198,7 @@ async def forward_support_message_to_admins(message: Message):
 
 
 def get_log_channel_id():
-    return getattr(settings, "LOG_GROUP_ID", None)
+    return getattr(settings, "MISC_LOG_GROUP_ID", None)
 
 
 # 🌟 تحسين دالة إرسال السجلات لتعيد bool وتدعم التتبع
@@ -638,6 +639,28 @@ def format_withdraw_admin_message(tx_id, telegram_id, username, entered_syp, gat
 # 🌟 دوال الإيداع والسحب من / إلى اللعبة (مضافة للاستخدام المستقبلي)
 # ================================================================
 
+async def _read_live_ichancy_balance(reader, *args):
+    """Best-effort balance read; failures must never block a game operation."""
+    try:
+        value = await reader(*args)
+        if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+            return Decimal(str(value))
+    except Exception as exc:
+        logger.debug("Optional iChancy balance read failed: %s", exc)
+    return None
+
+
+def _balance_transition(label, before, after):
+    if before is None or after is None:
+        return ""
+    delta = after - before
+    sign = "+" if delta >= 0 else "−"
+    return (
+        f"\n{label}\n"
+        f"   قبل: {before:,.2f} ← بعد: {after:,.2f} ({sign}{abs(delta):,.2f})"
+    )
+
+
 async def deposit_to_player_game(
     user_id: int,
     amount_syp: Decimal,
@@ -665,6 +688,13 @@ async def deposit_to_player_game(
 
         username = user.get('telegram_username') or 'Unknown'
 
+        player_balance_before = await _read_live_ichancy_balance(
+            ichancy_api_client.get_player_balance, player_id
+        )
+        agent_balance_before = await _read_live_ichancy_balance(
+            ichancy_api_client.get_admin_balance
+        )
+
         # 🌟 النسبة الثابتة 1 SYP = 1 ل.س جديدة للمبلغ النقدي، ويُضاف بونص اللعب تلقائياً حسب إعدادات الأدمن
         cash_amount = int(amount_syp)
         if cash_amount < 1:
@@ -685,7 +715,7 @@ async def deposit_to_player_game(
                     f"🚧 رصيد البوت لديك: {old_balance:,} ل.س جديدة\n"
                     f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
                 )
-                await send_log_message(bot, log_text)
+                await send_game_log_message(bot, log_text)
             else:
                 logger.error(f"⛔ reserve_game_deposit_atomic failed: {reason}")
             return False
@@ -723,7 +753,7 @@ async def deposit_to_player_game(
                     f"📍 المعاملة بقيت pending: <code>#{tx_id}</code>"
                 )
                 await notify_admins(bot, log_text)
-                await send_log_message(bot, log_text)
+                await send_game_log_message(bot, log_text)
                 return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': error_msg}
             # 🔐 إعادة الرصيد فوراً بعد فشل مؤكد للـ API
             await asyncio.to_thread(repo.revert_game_transaction, tx_id)
@@ -739,7 +769,7 @@ async def deposit_to_player_game(
                 f"🔁 تم إعادة الرصيد النقدي والبونص للمستخدم\n"
                 f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
             )
-            await send_log_message(bot, log_text)
+            await send_game_log_message(bot, log_text)
             return False
 
         # 🔐 الخطوة 3: نجح الـ API → تأكيد العملية + تفعيل البونص النشط + تحديث رصيد اللعبة محلياً
@@ -757,22 +787,37 @@ async def deposit_to_player_game(
                 "لم تتم إعادة الرصيد تلقائياً؛ يلزم التحقق اليدوي لتجنب تكرار الشحن."
             )
             await notify_admins(bot, alert_text)
-            await send_log_message(bot, alert_text)
+            await send_game_log_message(bot, alert_text)
             return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': str(error_msg)}
 
         logger.info(f"✔️ depositToPlayer successful for user {user_id} (tx #{tx_id})")
+        player_balance_after = await _read_live_ichancy_balance(
+            ichancy_api_client.get_player_balance, player_id
+        )
+        agent_balance_after = await _read_live_ichancy_balance(
+            ichancy_api_client.get_admin_balance
+        )
+        balance_details = (
+            _balance_transition("🎮 رصيد حساب اللاعب في iChancy", player_balance_before, player_balance_after)
+            + _balance_transition("🏦 رصيد وكيل iChancy", agent_balance_before, agent_balance_after)
+        )
         log_text = (
-            f"✔️ <b>شحن ناجح إلى حساب اللعبة</b>\n\n"
+            f"📒 <b>سجل iChancy — 💳 شحن حساب iChancy</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🧑‍💼 المستخدم: {username} ({user_id})\n"
             f"🕹️ حساب اللعبة: {player_id}\n"
             f"🪙 الشحن النقدي: {cash_amount:,} ل.س جديدة\n"
             f"🧧 بونص اللعب المرفق: {bonus_amount:,} ل.س جديدة\n"
             f"🎟️ رصيد الأكواد المستخدم: {promo_amount:,} ل.س جديدة\n"
-            f"💹 الإجمالي: {api_total_to_game:,} ل.س جديدة\n"
-            f"🔹 الحالة: مكتمل\n"
+            f"💹 الإجمالي المحوّل: {api_total_to_game:,} ل.س جديدة\n"
+            f"📍 المعاملة: <code>#{tx_id}</code> • ✅ تمّت"
+            f"{balance_details}\n"
+            f"\n👛 رصيد المستخدم في البوت بعد الشحن: {int(confirmation.get('bot_balance') or 0):,} ل.س جديدة\n"
+            "ℹ️ أرصدة المنصة تُقرأ قبل العملية وبعدها وقد تتأثر بحركة متزامنة لمستخدمين آخرين.\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         )
-        await send_log_message(bot, log_text)
+        await send_game_log_message(bot, log_text)
         return {
             'success': True,
             'cash_amount': cash_amount,
@@ -796,7 +841,7 @@ async def deposit_to_player_game(
             f"⛔ الخطأ: {str(e)}\n"
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         )
-        await send_log_message(bot, log_text)
+        await send_game_log_message(bot, log_text)
         if tx_id is not None:
             try:
                 still_pending = await asyncio.to_thread(repo.is_transaction_pending, tx_id)
@@ -837,6 +882,13 @@ async def withdraw_from_player_game(
 
         # 🧧 لا يوجد تدوير الآن: بونص اللعبة النشط يُخصم من مبلغ السحب عند التسوية.
 
+        player_balance_before = await _read_live_ichancy_balance(
+            ichancy_api_client.get_player_balance, player_id
+        )
+        agent_balance_before = await _read_live_ichancy_balance(
+            ichancy_api_client.get_admin_balance
+        )
+
         # iChancy ورصيد البوت يستخدمان الليرة السورية الجديدة بنفس الوحدة.
         amount_syp = int(amount_nsp)
 
@@ -872,7 +924,7 @@ async def withdraw_from_player_game(
                     "لا تعيدوا تنفيذ العملية قبل مطابقة رصيد اللاعب وسجل حركات أشانسي."
                 )
                 await notify_admins(bot, alert_text)
-                await send_log_message(bot, alert_text)
+                await send_game_log_message(bot, alert_text)
                 return {'success': False, 'uncertain': True, 'tx_id': tx_id, 'message': error_msg}
             # 🔐 تعليم المعاملة كفاشلة دون إضافة رصيد (المبلغ لم يُخصم من اللعبة)
             if tx_id:
@@ -886,7 +938,7 @@ async def withdraw_from_player_game(
                 f"🔻 الخطأ: {error_msg}\n"
                 f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
             )
-            await send_log_message(bot, log_text)
+            await send_game_log_message(bot, log_text)
             return False
 
         # 🔐 الخطوة 3: نجح الـ API → إضافة كامل المبلغ لرصيد البوت
@@ -902,21 +954,36 @@ async def withdraw_from_player_game(
                 "يلزم استكمال إضافة الرصيد بعد التحقق؛ لا تعيدوا طلب السحب من iChancy."
             )
             await notify_admins(bot, alert_text)
-            await send_log_message(bot, alert_text)
+            await send_game_log_message(bot, alert_text)
             return {'success': False, 'uncertain': True, 'reason': 'settlement_failed', 'tx_id': tx_id}
         cash_credited = int(settlement.get('cash_credited') or 0)
         bonus_deducted = int(settlement.get('bonus_deducted') or 0)
         logger.info(f"✔️ withdrawFromPlayer successful for user {user_id}")
+        player_balance_after = await _read_live_ichancy_balance(
+            ichancy_api_client.get_player_balance, player_id
+        )
+        agent_balance_after = await _read_live_ichancy_balance(
+            ichancy_api_client.get_admin_balance
+        )
+        balance_details = (
+            _balance_transition("🎮 رصيد حساب اللاعب في iChancy", player_balance_before, player_balance_after)
+            + _balance_transition("🏦 رصيد وكيل iChancy", agent_balance_before, agent_balance_after)
+        )
         log_text = (
-            f"✔️ <b>سحب ناجح من حساب اللعبة</b>\n\n"
+            f"📒 <b>سجل iChancy — 💸 سحب من حساب iChancy</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"🧑‍💼 المستخدم: {username} ({user_id})\n"
             f"🕹️ حساب اللعبة: {player_id}\n"
             f"💹 المسحوب من اللعبة: {int(amount_nsp):,} ل.س جديدة\n"
             f"🔷 المبلغ الكامل المضاف لرصيد البوت: {cash_credited:,} ل.س جديدة\n"
-            f"🔹 الحالة: مكتمل\n"
+            f"📍 المعاملة: <code>#{tx_id}</code> • ✅ تمّت"
+            f"{balance_details}\n"
+            f"\n👛 رصيد المستخدم في البوت: {int(settlement.get('old_balance') or 0):,} ← {int(settlement.get('new_balance') or 0):,} ل.س جديدة\n"
+            "ℹ️ أرصدة المنصة تُقرأ قبل العملية وبعدها وقد تتأثر بحركة متزامنة لمستخدمين آخرين.\n"
+            "━━━━━━━━━━━━━━━━━━━━━━━\n"
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         )
-        await send_log_message(bot, log_text)
+        await send_game_log_message(bot, log_text)
         return {'success': True, **settlement}
 
     except Exception as e:
@@ -928,7 +995,7 @@ async def withdraw_from_player_game(
             f"⛔ الخطأ: {str(e)}\n"
             f"⏰ الوقت: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"
         )
-        await send_log_message(bot, log_text)
+        await send_game_log_message(bot, log_text)
         if tx_id is not None:
             try:
                 still_pending = await asyncio.to_thread(repo.is_transaction_pending, tx_id)
@@ -1309,7 +1376,7 @@ async def process_ichancy_password(message: Message, state: FSMContext):
                 [premium_button(text="🏡 القائمة الرئيسية", callback_data="back_to_main_menu")]
             ])
             await message.answer(success_text, reply_markup=keyboard, parse_mode="HTML")
-            await send_log_message(
+            await send_game_log_message(
                 message.bot,
                 "🌟 <b>تسجيل لاعب جديد</b>\n\n"
                 f"🧑‍💼 تيليغرام: @{message.from_user.username if message.from_user.username else message.from_user.first_name}\n"
@@ -1330,7 +1397,7 @@ async def process_ichancy_password(message: Message, state: FSMContext):
                 reply_markup=get_user_menu_keyboard(message.from_user.id),
                 parse_mode="HTML"
             )
-            await send_log_message(
+            await send_game_log_message(
                 message.bot,
                 "🚧 <b>تم إنشاء حساب جديد لكن Player ID لم يُجلب بعد</b>\n\n"
                 f"🧑‍💼 تيليغرام: @{message.from_user.username if message.from_user.username else message.from_user.first_name}\n"
@@ -4021,7 +4088,7 @@ async def process_gift_redeem(message: Message, state: FSMContext):
                 type_label = "🧧 بونص لعب غير قابل للسحب"
             else:
                 type_label = "💳 كاش قابل للسحب"
-            await send_log_message(
+            await send_game_log_message(
                 message.bot,
                 "🎟️ <b>تم استرداد كود هدية جديد!</b>\n"
                 "━━━━━━━━━━━━━━━━━━━━━━━\n\n"

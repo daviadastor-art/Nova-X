@@ -23,6 +23,12 @@ WITHDRAWAL_CHANNEL_ID = WITHDRAWAL_GROUP_ID
 LOG_GROUP_ID = os.getenv('LOG_GROUP_ID') or os.getenv('LOG_CHANNEL_ID')
 LOG_CHANNEL_ID = LOG_GROUP_ID
 
+# سجلات اللعبة فقط. عند غياب المتغير الجديد، تُستخدم وجهة السجلات القديمة
+# كتوافق خلفي؛ يجب أن تكون هذه المجموعة مخصصة لأحداث iChancy/اللعبة فقط.
+GAME_LOG_GROUP_ID = os.getenv('GAME_LOG_GROUP_ID') or LOG_GROUP_ID
+# السجلات العامة القديمة اختيارية ولا تُرسل إلى مجموعة اللعبة.
+MISC_LOG_GROUP_ID = os.getenv('MISC_LOG_GROUP_ID')
+
 # قناة النسخ الاحتياطي الكاملة لقاعدة البيانات.
 BACKUP_CHANNEL_ID = os.getenv('BACKUP_CHANNEL_ID', '-1004487457598')
 
@@ -38,7 +44,7 @@ FORCE_SUBSCRIPTION_INVITE_URL = os.getenv(
     'https://t.me/Jude_1Jude'
 ).strip()
 
-# 🆕 إعدادات التقرير المالي اليومي
+# 🆕 إعدادات التقرير اليومي
 # ملاحظة: Render يستخدم UTC (غرينتش)
 # الساعة 5 صباحاً UTC = الساعة 8 صباحاً بتوقيت سوريا (UTC+3)
 DAILY_REPORT_HOUR = int(os.getenv('DAILY_REPORT_HOUR', '5'))
@@ -121,8 +127,8 @@ def validate_config():
         raise ValueError("AGENT_USERNAME or AGENT_PASSWORD is not set for official iChancy API authentication")
     
     # 🆕 تحذير وجهة السجلات (اختيارية)
-    if not LOG_CHANNEL_ID:
-        print("⚠️ WARNING: LOG_GROUP_ID/LOG_CHANNEL_ID not set - logging disabled")
+    if not GAME_LOG_GROUP_ID:
+        print("⚠️ WARNING: GAME_LOG_GROUP_ID/LOG_GROUP_ID not set - game logging disabled")
 
     if not FORCE_SUBSCRIPTION_CHAT_ID:
         print("⚠️ WARNING: FORCE_SUBSCRIPTION_CHAT_ID not set - force subscription disabled")

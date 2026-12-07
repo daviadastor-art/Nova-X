@@ -55,6 +55,8 @@ import database.repository as repo
 from neon_metrics import get_neon_metrics
 from render_metrics import get_render_metrics
 from integrations import oxapay
+from integrations.sptoday import SPtodayRateError
+from telegram_bot.exchange_rates import refresh_usd_rates_from_sptoday
 from telegram_bot.game_logs import format_game_daily_report, send_game_log_message
 
 RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "https://ichancy100.onrender.com")
@@ -69,6 +71,7 @@ daily_report_task = None
 leaderboard_task = None
 button_link_cache_task = None
 backup_task = None
+usd_rate_auto_task = None
 routers_registered = False
 last_ichancy_auth_warning_sent = None
 SERVER_START_TS = time.time()
@@ -494,6 +497,57 @@ async def database_backup_scheduler(bot: Bot):
             await asyncio.sleep(60)
 
 
+async def usd_rate_auto_scheduler():
+    """Refresh SP Today rates every five hours while automatic mode is enabled."""
+    interval = timedelta(hours=5)
+    retry_interval = timedelta(hours=1)
+    logger.info("💱 SP Today automatic exchange-rate scheduler initialized.")
+    while True:
+        try:
+            current_settings = await asyncio.to_thread(repo.get_bot_settings) or {}
+            if bool(current_settings.get("usd_rate_auto_enabled")):
+                now = datetime.now(timezone.utc)
+                last_success = current_settings.get("usd_rate_auto_updated_at")
+                last_attempt = current_settings.get("usd_rate_auto_last_attempt_at")
+                if last_success and last_success.tzinfo is None:
+                    last_success = last_success.replace(tzinfo=timezone.utc)
+                if last_attempt and last_attempt.tzinfo is None:
+                    last_attempt = last_attempt.replace(tzinfo=timezone.utc)
+                update_due = last_success is None or now - last_success >= interval
+                retry_due = last_attempt is None or now - last_attempt >= retry_interval
+                if update_due and retry_due:
+                    try:
+                        rates = await refresh_usd_rates_from_sptoday(require_auto=True)
+                        if rates["applied"]:
+                            await asyncio.to_thread(
+                                repo.update_usd_rate_auto_state, clear_error=True
+                            )
+                            logger.info(
+                                "SP Today exchange rates refreshed: buy=%s sell=%s",
+                                rates["buy"], rates["sell"],
+                            )
+                        else:
+                            logger.info("SP Today refresh skipped because automatic mode was disabled while the request was in flight.")
+                    except SPtodayRateError as exc:
+                        await asyncio.to_thread(
+                            repo.update_usd_rate_auto_state, last_error=str(exc)
+                        )
+                        logger.warning("SP Today rate refresh failed: %s", exc)
+                    except Exception as exc:
+                        await asyncio.to_thread(
+                            repo.update_usd_rate_auto_state,
+                            last_error="تعذر تحديث الأسعار بسبب خطأ داخلي؛ بقي السعر السابق كما هو.",
+                        )
+                        logger.exception("Unexpected SP Today rate refresh error: %s", exc)
+            await asyncio.sleep(300)
+        except asyncio.CancelledError:
+            logger.info("💱 SP Today automatic exchange-rate scheduler cancelled.")
+            raise
+        except Exception as exc:
+            logger.exception("SP Today rate scheduler failed: %s", exc)
+            await asyncio.sleep(60)
+
+
 # ================================================================
 # 🌟 (Update 18) لوحة المتصدرين الأسبوعية — تحديث الإحصائيات والتسوية
 # ================================================================
@@ -804,7 +858,7 @@ async def button_link_cache_refresh_task():
 
 async def on_startup(dispatcher: Dispatcher, bot: Bot):
     """تهيئة البوت عند بدء التشغيل."""
-    global watchdog_task, ensure_webhook_task, daily_report_task, leaderboard_task, button_link_cache_task, backup_task, routers_registered
+    global watchdog_task, ensure_webhook_task, daily_report_task, leaderboard_task, button_link_cache_task, backup_task, usd_rate_auto_task, routers_registered
 
     logger.info("🛫 Jude Robert is starting...")
 
@@ -868,12 +922,16 @@ async def on_startup(dispatcher: Dispatcher, bot: Bot):
         backup_task = asyncio.create_task(database_backup_scheduler(bot))
         logger.info("🗄️ Database backup scheduler started.")
 
+    if usd_rate_auto_task is None or usd_rate_auto_task.done():
+        usd_rate_auto_task = asyncio.create_task(usd_rate_auto_scheduler())
+        logger.info("💱 SP Today exchange-rate scheduler started.")
+
 
 async def on_shutdown(dispatcher: Dispatcher, bot: Bot):
     """تنظيف الموارد عند إيقاف البوت."""
     logger.info("⛔ Shutting down...")
 
-    for task in [watchdog_task, ensure_webhook_task, daily_report_task, leaderboard_task, button_link_cache_task, backup_task]:
+    for task in [watchdog_task, ensure_webhook_task, daily_report_task, leaderboard_task, button_link_cache_task, backup_task, usd_rate_auto_task]:
         if task and not task.done():
             task.cancel()
             with suppress(asyncio.CancelledError):
@@ -1456,6 +1514,7 @@ async def admin_settings_post_handler(request):
                 min_withdraw_syp=min_withdraw_syp,
                 min_withdraw_usd=min_withdraw_usd,
                 syp_version=syp_version,
+                disable_usd_rate_auto=rates_changed,
             )
             return web.json_response({'ok': True})
 

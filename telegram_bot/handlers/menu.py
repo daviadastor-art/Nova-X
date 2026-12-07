@@ -1833,6 +1833,8 @@ async def process_deposit_currency(callback: CallbackQuery, state: FSMContext):
         ])
         await callback.message.edit_text("🇸🇾 <b>إيداع بالليرة السورية الجديدة</b>\n\nاختار وسيلة الإيداع المناسبة:", reply_markup=keyboard, parse_mode="HTML")
     else:
+        settings_row = await asyncio.to_thread(repo.get_bot_settings) or {}
+        usd_deposit_rate = Decimal(str(settings_row.get('usd_buy_rate') or 0))
         usd_rows = [
             [premium_button(text="📲 Sham Cash (USD)", callback_data="dep_gate_sham_usd")],
         ]
@@ -1848,7 +1850,12 @@ async def process_deposit_currency(callback: CallbackQuery, state: FSMContext):
             [premium_button(text="↩️ عودة", callback_data="deposit_bot")]
         ])
         keyboard = InlineKeyboardMarkup(inline_keyboard=usd_rows)
-        await callback.message.edit_text("🇺🇸 <b>إيداع بالدولار الأمريكي</b>\n\nاختار وسيلة الإيداع المناسبة:", reply_markup=keyboard, parse_mode="HTML")
+        await callback.message.edit_text(
+            "🇺🇸 <b>إيداع بالدولار الأمريكي</b>\n\n"
+            f"💹 سعر الإيداع الحالي: <code>1 USD = {usd_deposit_rate:,.2f} ل.س جديدة</code>\n"
+            "سيظهر السعر المعتمد والمبلغ المقابل قبل تأكيد طلب الشحن.\n\n"
+            "اختار وسيلة الإيداع المناسبة:", reply_markup=keyboard, parse_mode="HTML"
+        )
 
     await state.set_state(BotStates.selecting_deposit_gateway)
     await callback.answer()
@@ -1867,6 +1874,8 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
         if not oxapay.is_configured():
             await callback.answer("⚠️ الدفع الإلكتروني غير مفعّل حالياً. يُرجى اختيار وسيلة أخرى.", show_alert=True)
             return
+        settings_row = await asyncio.to_thread(repo.get_bot_settings) or {}
+        usd_rate = Decimal(str(settings_row.get('usd_buy_rate') or 0))
         await state.update_data(deposit_currency='usd', deposit_gateway=gateway, deposit_oxapay=True)
         labels = {
             'usdt_polygon': 'USDT (Polygon)',
@@ -1876,7 +1885,8 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
         await callback.message.edit_text(
             f"🪙 <b>شحن عبر {labels[gateway]}</b>\n\n"
             "أدخل المبلغ الذي تريد دفعه بالدولار الأمريكي / USDT.\n"
-            "سيحسب البوت قيمته بالليرة السورية تلقائياً وفق سعر الصرف المحدد من الأدمن، "
+            f"سعر الصرف الحالي: <code>1 USD = {usd_rate:,.2f} ل.س جديدة</code>.\n"
+            "سيحسب البوت قيمته بالليرة السورية وفق هذا السعر، "
             "ثم سيظهر لك العنوان هنا داخل المحادثة.", parse_mode="HTML"
         )
         await state.set_state(BotStates.entering_deposit_amount)
@@ -1908,6 +1918,15 @@ async def process_deposit_gateway(callback: CallbackQuery, state: FSMContext):
         'usdt_trc': f"🪙 <b>إيداع USDT (TRC-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT",
         'usdt_bep': f"🪙 <b>إيداع USDT (BEP-20):</b>\n\nيرجى إرسال الـ USDT إلى:\n🗝️ <code>{address_for_html}</code>\n\n🚧 الحد الأدنى: {_get_min_deposit_usd()} USDT"
     }.get(gateway, "الرجاء التحويل إلى حسابات الإدارة.")
+
+    currency_data = await state.get_data()
+    if currency_data.get('deposit_currency') == 'usd':
+        settings_row = await asyncio.to_thread(repo.get_bot_settings) or {}
+        usd_rate = Decimal(str(settings_row.get('usd_buy_rate') or 0))
+        instructions += (
+            f"\n\n💹 <b>سعر الصرف الحالي:</b> "
+            f"<code>1 USD = {usd_rate:,.2f} ل.س جديدة</code>"
+        )
 
     amount_prompt = "<b>الآن يرجى إدخال قيمة المبلغ الذي قمت بتحويله ↘️:</b>"
     if payment_qr_file_id:
@@ -2100,7 +2119,7 @@ async def process_deposit_amount(message: Message, state: FSMContext):
         )
         if currency == 'usd':
             confirmation_text += (
-                f"📈 سعر الصرف: 1 = {exchange_rate_buy} ل.س جديدة\n"
+                f"📈 سعر الصرف: 1 USD = {exchange_rate_buy:,.2f} ل.س جديدة\n"
                 f"✔️ المبلغ بـ SYP: {amount_in_syp:,} ل.س جديدة\n\n"
             )
         else:

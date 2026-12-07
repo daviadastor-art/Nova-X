@@ -402,7 +402,20 @@ class DatabaseManager:
             syriatel_auto_channel_id VARCHAR(80),
             shamcash_auto_mode VARCHAR(30) DEFAULT 'off',
             shamcash_auto_channel_id VARCHAR(80),
-            wish_money_enabled BOOLEAN DEFAULT FALSE
+            wish_money_enabled BOOLEAN DEFAULT FALSE,
+            usd_rate_auto_enabled BOOLEAN DEFAULT FALSE,
+            usd_rate_auto_updated_at TIMESTAMP WITH TIME ZONE,
+            usd_rate_auto_last_attempt_at TIMESTAMP WITH TIME ZONE,
+            usd_rate_auto_source_updated_at TIMESTAMP WITH TIME ZONE,
+            usd_rate_auto_last_error VARCHAR(300)
+        );
+        """
+
+        integration_api_keys_table = """
+        CREATE TABLE IF NOT EXISTS integration_api_keys (
+            provider VARCHAR(50) PRIMARY KEY,
+            api_key TEXT NOT NULL,
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         );
         """
 
@@ -946,6 +959,11 @@ class DatabaseManager:
         alter_users_total_deposits = "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_deposits BIGINT DEFAULT 0;"
         alter_users_vip_tier = "ALTER TABLE users ADD COLUMN IF NOT EXISTS vip_tier INT DEFAULT 0;"
         alter_users_ichancy_created_at = "ALTER TABLE users ADD COLUMN IF NOT EXISTS ichancy_created_at TIMESTAMP WITH TIME ZONE;"
+        alter_settings_usd_rate_auto_enabled = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_enabled BOOLEAN DEFAULT FALSE;"
+        alter_settings_usd_rate_auto_updated_at = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_updated_at TIMESTAMP WITH TIME ZONE;"
+        alter_settings_usd_rate_auto_last_attempt_at = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_last_attempt_at TIMESTAMP WITH TIME ZONE;"
+        alter_settings_usd_rate_auto_source_updated_at = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_source_updated_at TIMESTAMP WITH TIME ZONE;"
+        alter_settings_usd_rate_auto_last_error = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_last_error VARCHAR(300);"
 
         insert_default_settings = """
         INSERT INTO bot_settings (id, exchange_rate, usd_buy_rate, usd_sell_rate, withdraw_commission, agent_balance)
@@ -980,6 +998,7 @@ class DatabaseManager:
             gift_campaign_redemptions_table,
             gift_campaign_redemptions_user_time_index,
             bot_settings_table,
+            integration_api_keys_table,
             button_editor_settings_table,
             referral_commissions_table,
             bonus_rules_table,
@@ -1071,6 +1090,11 @@ class DatabaseManager:
             alter_users_total_deposits,
             alter_users_vip_tier,
             alter_users_ichancy_created_at,
+            alter_settings_usd_rate_auto_enabled,
+            alter_settings_usd_rate_auto_updated_at,
+            alter_settings_usd_rate_auto_last_attempt_at,
+            alter_settings_usd_rate_auto_source_updated_at,
+            alter_settings_usd_rate_auto_last_error,
             insert_default_settings,
             update_game_bonus_defaults,
             pending_rejections_table,

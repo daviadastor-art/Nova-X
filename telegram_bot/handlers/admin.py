@@ -27,6 +27,8 @@ from integrations import oxapay
 from telegram_bot.middlewares.terms_check import invalidate_user_status_cache
 from telegram_bot.backup import run_backup_and_send
 from telegram_bot.button_editor import make_keyboard_markup as InlineKeyboardMarkup
+from integrations.sptoday import SPtodayRateError
+from telegram_bot.exchange_rates import refresh_usd_rates_from_sptoday
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -181,6 +183,7 @@ class AdminStates(StatesGroup):
     entering_exchange_rate = State()
     entering_buy_rate = State()
     entering_sell_rate = State()
+    entering_sptoday_api_key = State()
     entering_commission = State()
     entering_bot_gift_amount = State()
     entering_bonus_title = State()
@@ -2208,26 +2211,187 @@ async def adm_pay_reset_callback(callback: CallbackQuery):
     )
     await safe_answer_callback(callback, "تمت الإعادة لقيمة Render.")
 
-@router.callback_query(F.data == "adm_rates_menu")
-async def adm_rates_menu_callback(callback: CallbackQuery):
-    if not await ensure_admin_callback(callback):
-        return
-    bot_settings = await asyncio.to_thread(repo.get_bot_settings)
+def _format_rate_timestamp(value):
+    if not value:
+        return "لم يحدث بعد"
+    try:
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (AttributeError, ValueError):
+        return "غير متاح"
+
+
+async def _render_exchange_rate_menu(message):
+    bot_settings = await asyncio.to_thread(repo.get_bot_settings) or {}
+    api_key = await asyncio.to_thread(repo.get_integration_api_key, "sptoday")
+    enabled = bool(bot_settings.get("usd_rate_auto_enabled"))
+    key_status = "مضبوط" if api_key else "غير مضبوط"
+    error = bot_settings.get("usd_rate_auto_last_error")
     text = (
         "💹 <b>إعدادات أسعار الصرف</b>\n\n"
-        "• <b>سعر iChancy:</b> <code>1 ل.س جديدة = 1 ل.س جديدة</code> (ثابت)\n"
-        f"• <b>شراء الدولار عند الإيداع:</b> <code>{float(bot_settings['usd_buy_rate']):,.2f} ل.س</code>\n"
-        f"• <b>بيع الدولار عند السحب:</b> <code>{float(bot_settings['usd_sell_rate']):,.2f} ل.س</code>"
+        "• <b>شراء الدولار عند الإيداع:</b> "
+        f"<code>{float(bot_settings.get('usd_buy_rate') or 0):,.2f} ل.س</code>\n"
+        "• <b>بيع الدولار عند السحب:</b> "
+        f"<code>{float(bot_settings.get('usd_sell_rate') or 0):,.2f} ل.س</code>\n"
+        f"• <b>التحديث التلقائي من SP Today:</b> {'✅ مفعّل' if enabled else '⏸️ متوقف'}\n"
+        f"• <b>مفتاح API:</b> {key_status}\n"
+        f"• <b>آخر تحديث ناجح:</b> <code>{_format_rate_timestamp(bot_settings.get('usd_rate_auto_updated_at'))}</code>\n"
+        f"• <b>آخر تحديث من المصدر:</b> <code>{_format_rate_timestamp(bot_settings.get('usd_rate_auto_source_updated_at'))}</code>"
+    )
+    if error:
+        text += f"\n⚠️ <b>آخر تعذّر:</b> {html.escape(str(error)[:250])}"
+    text += (
+        "\n\nتُفحص الأسعار كل 5 ساعات. إيقاف التحديث يثبّت السعر الحالي، "
+        "وتعديل السعر يدوياً يوقف التحديث التلقائي تلقائياً."
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
         [
             premium_button(text="🖋️ تعديل سعر الإيداع (شراء)", callback_data="edit_rate_buy"),
             premium_button(text="🖋️ تعديل سعر السحب (بيع)", callback_data="edit_rate_sell")
         ],
+        [premium_button(
+            text="⏸️ إيقاف التلقائي" if enabled else "🤖 تشغيل التلقائي",
+            callback_data="toggle_usd_rate_auto",
+        )],
+        [premium_button(text="🔑 ضبط/تغيير مفتاح SP Today", callback_data="set_sptoday_api_key")],
+        [premium_button(text="🔄 جلب السعر الآن", callback_data="refresh_usd_rate_now")],
         [premium_button(text="↩️ عودة للوحة الأدمن", callback_data="back_to_admin_main")]
     ])
-    await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
+    await safe_edit_text(message, text, reply_markup=keyboard, parse_mode="HTML")
+
+
+@router.callback_query(F.data == "adm_rates_menu")
+async def adm_rates_menu_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    await _render_exchange_rate_menu(callback.message)
     await safe_answer_callback(callback)
+
+
+@router.callback_query(F.data == "toggle_usd_rate_auto")
+async def toggle_usd_rate_auto_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    bot_settings = await asyncio.to_thread(repo.get_bot_settings) or {}
+    if bool(bot_settings.get("usd_rate_auto_enabled")):
+        await asyncio.to_thread(repo.update_usd_rate_auto_state, enabled=False)
+        await _render_exchange_rate_menu(callback.message)
+        await safe_answer_callback(callback, "⏸️ ثبتنا الأسعار الحالية وأوقفنا التحديث التلقائي.")
+        return
+
+    try:
+        rates = await refresh_usd_rates_from_sptoday()
+    except SPtodayRateError as exc:
+        await asyncio.to_thread(repo.update_usd_rate_auto_state, last_error=str(exc))
+        await _render_exchange_rate_menu(callback.message)
+        await safe_answer_callback(callback, str(exc), show_alert=True)
+        return
+    except Exception as exc:
+        logger.exception("Failed to enable SP Today automatic rates: %s", exc)
+        safe_error = "تعذر الاتصال بمصدر السعر؛ لم نفعّل التحديث التلقائي."
+        await asyncio.to_thread(repo.update_usd_rate_auto_state, last_error=safe_error)
+        await _render_exchange_rate_menu(callback.message)
+        await safe_answer_callback(callback, safe_error, show_alert=True)
+        return
+
+    await asyncio.to_thread(
+        repo.update_usd_rate_auto_state, enabled=True, clear_error=True
+    )
+    await _render_exchange_rate_menu(callback.message)
+    await safe_answer_callback(
+        callback,
+        f"✅ تم تفعيل التحديث كل 5 ساعات. شراء {rates['buy']:,.2f} وبيع {rates['sell']:,.2f} ل.س.",
+    )
+
+
+@router.callback_query(F.data == "refresh_usd_rate_now")
+async def refresh_usd_rate_now_callback(callback: CallbackQuery):
+    if not await ensure_admin_callback(callback):
+        return
+    try:
+        rates = await refresh_usd_rates_from_sptoday()
+    except SPtodayRateError as exc:
+        await asyncio.to_thread(repo.update_usd_rate_auto_state, last_error=str(exc))
+        await _render_exchange_rate_menu(callback.message)
+        await safe_answer_callback(callback, str(exc), show_alert=True)
+        return
+    except Exception as exc:
+        logger.exception("Manual SP Today rate refresh failed: %s", exc)
+        safe_error = "تعذر الاتصال بمصدر السعر حالياً؛ بقي السعر السابق كما هو."
+        await asyncio.to_thread(repo.update_usd_rate_auto_state, last_error=safe_error)
+        await _render_exchange_rate_menu(callback.message)
+        await safe_answer_callback(callback, safe_error, show_alert=True)
+        return
+
+    await asyncio.to_thread(repo.update_usd_rate_auto_state, clear_error=True)
+    await _render_exchange_rate_menu(callback.message)
+    await safe_answer_callback(
+        callback, f"✅ تم جلب السعر. شراء {rates['buy']:,.2f} وبيع {rates['sell']:,.2f} ل.س."
+    )
+
+
+@router.callback_query(F.data == "set_sptoday_api_key")
+async def set_sptoday_api_key_callback(callback: CallbackQuery, state: FSMContext):
+    if not await ensure_admin_callback(callback):
+        return
+    if not callback.message or callback.message.chat.type != "private":
+        await safe_answer_callback(callback, "افتح محادثة البوت الخاصة ثم اضبط المفتاح هناك.", show_alert=True)
+        return
+    await state.set_state(AdminStates.entering_sptoday_api_key)
+    await safe_edit_text(
+        callback.message,
+        "🔑 أرسل مفتاح SP Today API في هذه المحادثة الخاصة.\n\n"
+        "سيُحفظ على الخادم ولن أعرضه بعد الحفظ. أرسل /cancel للإلغاء.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [premium_button(text="↩️ إلغاء", callback_data="adm_rates_menu")]
+        ]),
+        parse_mode="HTML",
+    )
+    await safe_answer_callback(callback)
+
+
+@router.message(AdminStates.entering_sptoday_api_key)
+async def process_sptoday_api_key(message: Message, state: FSMContext):
+    if not await ensure_admin_message(message, state):
+        return
+    if message.chat.type != "private":
+        await state.clear()
+        await message.answer("⛔ لأمان المفتاح، أرسله ضمن محادثة البوت الخاصة فقط.")
+        return
+    value = (message.text or "").strip()
+    if value.lower() in {"/cancel", "إلغاء"}:
+        await state.clear()
+        await message.answer("تم إلغاء إعداد مفتاح SP Today.")
+        return
+    message_deleted = True
+    try:
+        await message.delete()
+    except Exception:
+        message_deleted = False
+        logger.warning("Could not delete private SP Today API key message from Telegram chat.")
+    if not value.startswith("sp_live_") or len(value) > 512:
+        warning = "⚠️ صيغة المفتاح غير صحيحة. تأكد أنه مفتاح SP Today الذي يبدأ بـ <code>sp_live_</code> ثم أرسله مجدداً."
+        if not message_deleted:
+            warning += "\nما قدرت أحذف الرسالة القديمة؛ احذفها يدوياً إذا احتوت على مفتاحك."
+        await message.answer(warning, parse_mode="HTML")
+        return
+
+    await asyncio.to_thread(repo.set_integration_api_key, "sptoday", value)
+    await state.clear()
+    response = "✅ تم حفظ مفتاح SP Today بأمان، ولن يظهر في لوحة الأسعار."
+    if not message_deleted:
+        response += " ما قدرت أحذف الرسالة من المحادثة؛ احذفها يدوياً إذا بدك تمسحها من سجل تيليغرام."
+    bot_settings = await asyncio.to_thread(repo.get_bot_settings) or {}
+    if bool(bot_settings.get("usd_rate_auto_enabled")):
+        try:
+            await refresh_usd_rates_from_sptoday()
+            await asyncio.to_thread(repo.update_usd_rate_auto_state, clear_error=True)
+            response += " تم التحقق منه وتحديث السعرين الآن."
+        except SPtodayRateError as exc:
+            await asyncio.to_thread(repo.update_usd_rate_auto_state, last_error=str(exc))
+            response += f" لكن تعذر التحقق منه حالياً: {html.escape(str(exc))}"
+    await message.answer(response, parse_mode="HTML")
 
 
 @router.callback_query(F.data == "back_to_admin_main")
@@ -2275,12 +2439,22 @@ async def process_new_buy_rate(message: Message, state: FSMContext):
         return
     text = message.text.strip().replace(',', '')
     try:
-        rate = float(text)
-    except ValueError:
+        rate = Decimal(text)
+    except (InvalidOperation, ValueError):
         await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأرسل رقماً صحيحاً للمتابعة:")
         return
-    await asyncio.to_thread(repo.update_bot_settings, usd_buy_rate=rate)
-    await message.answer(f"✔️ تم تحديث سعر الشراء عند الإيداع بنجاح إلى: <code>{rate:,} ل.س</code> للدولار", parse_mode="HTML")
+    bot_settings = await asyncio.to_thread(repo.get_bot_settings) or {}
+    sell_rate = Decimal(str(bot_settings.get('usd_sell_rate') or 0))
+    if not rate.is_finite() or rate <= 0 or rate >= sell_rate:
+        await message.answer("⚠️ لازم يكون سعر شراء الدولار أكبر من صفر وأقل من سعر بيعه الحالي.", parse_mode="HTML")
+        return
+    await asyncio.to_thread(
+        repo.update_bot_settings, usd_buy_rate=rate, disable_usd_rate_auto=True
+    )
+    await message.answer(
+        f"✔️ تم تثبيت سعر الشراء عند الإيداع على <code>{rate:,.2f} ل.س</code> للدولار.\n"
+        "⏸️ أوقفنا التحديث التلقائي حتى ما يتغير السعر اليدوي.", parse_mode="HTML"
+    )
     await state.clear()
 
 
@@ -2299,12 +2473,22 @@ async def process_new_sell_rate(message: Message, state: FSMContext):
         return
     text = message.text.strip().replace(',', '')
     try:
-        rate = float(text)
-    except ValueError:
+        rate = Decimal(text)
+    except (InvalidOperation, ValueError):
         await message.answer("⚠️ <b>القيمة غير صحيحة</b>\n\nأرسل رقماً صحيحاً للمتابعة:")
         return
-    await asyncio.to_thread(repo.update_bot_settings, usd_sell_rate=rate)
-    await message.answer(f"✔️ تم تحديث سعر البيع عند السحب بنجاح إلى: <code>{rate:,} ل.س</code> للدولار", parse_mode="HTML")
+    bot_settings = await asyncio.to_thread(repo.get_bot_settings) or {}
+    buy_rate = Decimal(str(bot_settings.get('usd_buy_rate') or 0))
+    if not rate.is_finite() or rate <= buy_rate:
+        await message.answer("⚠️ لازم يكون سعر بيع الدولار أعلى من سعر شرائه الحالي.", parse_mode="HTML")
+        return
+    await asyncio.to_thread(
+        repo.update_bot_settings, usd_sell_rate=rate, disable_usd_rate_auto=True
+    )
+    await message.answer(
+        f"✔️ تم تثبيت سعر البيع عند السحب على <code>{rate:,.2f} ل.س</code> للدولار.\n"
+        "⏸️ أوقفنا التحديث التلقائي حتى ما يتغير السعر اليدوي.", parse_mode="HTML"
+    )
     await state.clear()
 
 

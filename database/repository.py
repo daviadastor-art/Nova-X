@@ -2455,7 +2455,7 @@ def get_bot_settings():
     return settings_dict
 
 
-def update_bot_settings(exchange_rate=None, usd_buy_rate=None, usd_sell_rate=None, withdraw_commission=None, agent_balance=None, referrals_enabled=None, game_min_deposit_syp=None, agent_revenue_percent=None, min_deposit_syp=None, min_deposit_usd=None, min_withdraw_syp=None, min_withdraw_usd=None, syp_version=None, bonus_rollover_multiplier=None, turnover_field_name=None, game_bonus_enabled=None, game_bonus_apply_percent=None, syriatel_auto_mode=None, syriatel_auto_channel_id=None, shamcash_auto_mode=None, shamcash_auto_channel_id=None, agent_balance_alert_threshold=None, backup_schedule_enabled=None, backup_schedule_interval_days=None, backup_next_run_at=None, backup_last_run_at=None):
+def update_bot_settings(exchange_rate=None, usd_buy_rate=None, usd_sell_rate=None, withdraw_commission=None, agent_balance=None, referrals_enabled=None, game_min_deposit_syp=None, agent_revenue_percent=None, min_deposit_syp=None, min_deposit_usd=None, min_withdraw_syp=None, min_withdraw_usd=None, syp_version=None, bonus_rollover_multiplier=None, turnover_field_name=None, game_bonus_enabled=None, game_bonus_apply_percent=None, syriatel_auto_mode=None, syriatel_auto_channel_id=None, shamcash_auto_mode=None, shamcash_auto_channel_id=None, agent_balance_alert_threshold=None, backup_schedule_enabled=None, backup_schedule_interval_days=None, backup_next_run_at=None, backup_last_run_at=None, disable_usd_rate_auto=False):
     settings_dict = get_bot_settings()
     if not settings_dict:
         DatabaseManager.execute_query("INSERT INTO bot_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;")
@@ -2491,7 +2491,7 @@ def update_bot_settings(exchange_rate=None, usd_buy_rate=None, usd_sell_rate=Non
 
     query = """
     UPDATE bot_settings
-    SET exchange_rate = %s, usd_buy_rate = %s, usd_sell_rate = %s, withdraw_commission = %s, agent_balance = %s, referrals_enabled = %s, game_min_deposit_syp = %s, agent_revenue_percent = %s, min_deposit_syp = %s, min_deposit_usd = %s, min_withdraw_syp = %s, min_withdraw_usd = %s, syp_version = %s, bonus_rollover_multiplier = %s, turnover_field_name = %s, game_bonus_enabled = %s, game_bonus_apply_percent = %s, syriatel_auto_mode = %s, syriatel_auto_channel_id = %s, shamcash_auto_mode = %s, shamcash_auto_channel_id = %s, agent_balance_alert_threshold = %s, backup_schedule_enabled = %s, backup_schedule_interval_days = %s, backup_next_run_at = %s, backup_last_run_at = %s
+    SET exchange_rate = %s, usd_buy_rate = %s, usd_sell_rate = %s, withdraw_commission = %s, agent_balance = %s, referrals_enabled = %s, game_min_deposit_syp = %s, agent_revenue_percent = %s, min_deposit_syp = %s, min_deposit_usd = %s, min_withdraw_syp = %s, min_withdraw_usd = %s, syp_version = %s, bonus_rollover_multiplier = %s, turnover_field_name = %s, game_bonus_enabled = %s, game_bonus_apply_percent = %s, syriatel_auto_mode = %s, syriatel_auto_channel_id = %s, shamcash_auto_mode = %s, shamcash_auto_channel_id = %s, agent_balance_alert_threshold = %s, backup_schedule_enabled = %s, backup_schedule_interval_days = %s, backup_next_run_at = %s, backup_last_run_at = %s, usd_rate_auto_enabled = CASE WHEN %s THEN FALSE ELSE usd_rate_auto_enabled END, usd_rate_auto_last_error = CASE WHEN %s THEN NULL ELSE usd_rate_auto_last_error END
     WHERE id = 1
     """
     DatabaseManager.execute_query(
@@ -2522,11 +2522,77 @@ def update_bot_settings(exchange_rate=None, usd_buy_rate=None, usd_sell_rate=Non
             bool(new_backup_enabled),
             max(1, int(new_backup_interval)),
             new_backup_next_run,
-            new_backup_last_run
+            new_backup_last_run,
+            bool(disable_usd_rate_auto),
+            bool(disable_usd_rate_auto)
         )
     )
     if hasattr(DatabaseManager, 'invalidate_settings_cache'):
         DatabaseManager.invalidate_settings_cache()
+
+
+def get_integration_api_key(provider):
+    row = DatabaseManager.execute_query_dict(
+        "SELECT api_key FROM integration_api_keys WHERE provider = %s",
+        (str(provider),), fetch='one'
+    )
+    return row.get('api_key') if row else None
+
+
+def set_integration_api_key(provider, api_key):
+    DatabaseManager.execute_query(
+        """INSERT INTO integration_api_keys (provider, api_key, updated_at)
+           VALUES (%s, %s, CURRENT_TIMESTAMP)
+           ON CONFLICT (provider) DO UPDATE
+           SET api_key = EXCLUDED.api_key, updated_at = CURRENT_TIMESTAMP""",
+        (str(provider), str(api_key))
+    )
+
+
+def update_usd_rate_auto_state(
+    enabled=None, last_attempt_at=None, last_error=None, clear_error=False
+):
+    DatabaseManager.execute_query(
+        "INSERT INTO bot_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING"
+    )
+    updates = []
+    params = []
+    if enabled is not None:
+        updates.append("usd_rate_auto_enabled = %s")
+        params.append(bool(enabled))
+    if last_attempt_at is not None:
+        updates.append("usd_rate_auto_last_attempt_at = %s")
+        params.append(last_attempt_at)
+    if clear_error:
+        updates.append("usd_rate_auto_last_error = NULL")
+    elif last_error is not None:
+        updates.append("usd_rate_auto_last_error = %s")
+        params.append(str(last_error)[:300])
+    if updates:
+        DatabaseManager.execute_query(
+            f"UPDATE bot_settings SET {', '.join(updates)} WHERE id = 1",
+            tuple(params)
+        )
+        if hasattr(DatabaseManager, 'invalidate_settings_cache'):
+            DatabaseManager.invalidate_settings_cache()
+
+
+def update_usd_exchange_rates(buy_rate, sell_rate, updated_at, source_updated_at=None, require_auto=False):
+    result = DatabaseManager.execute_query(
+        """UPDATE bot_settings
+           SET usd_buy_rate = %s, usd_sell_rate = %s,
+               usd_rate_auto_updated_at = %s,
+               usd_rate_auto_last_attempt_at = %s,
+               usd_rate_auto_source_updated_at = %s,
+               usd_rate_auto_last_error = NULL
+           WHERE id = 1 AND (NOT %s OR usd_rate_auto_enabled = TRUE)
+           RETURNING id""",
+        (str(buy_rate), str(sell_rate), updated_at, updated_at, source_updated_at, bool(require_auto)),
+        fetch='one',
+    )
+    if hasattr(DatabaseManager, 'invalidate_settings_cache'):
+        DatabaseManager.invalidate_settings_cache()
+    return bool(result)
 
 
 def get_service_gates():

@@ -26,6 +26,23 @@ def get_user(telegram_id):
     return DatabaseManager.execute_query_dict(query, (str(telegram_id),), fetch='one')
 
 
+def record_user_phone(telegram_id, phone_number):
+    """Save a Telegram-verified phone once; never replace a previously stored number."""
+    phone = str(phone_number or "").strip()
+    if not phone or len(phone) > 32:
+        return False
+    result = DatabaseManager.execute_query(
+        """UPDATE users
+              SET phone_number = %s, phone_verified_at = CURRENT_TIMESTAMP
+            WHERE telegram_id = %s
+              AND NULLIF(TRIM(COALESCE(phone_number, '')), '') IS NULL
+            RETURNING phone_number""",
+        (phone, str(telegram_id)),
+        fetch='one',
+    )
+    return bool(result)
+
+
 def create_user(telegram_id, username=None, referred_by=None):
     user = get_user(telegram_id)
     if not user:

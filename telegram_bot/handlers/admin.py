@@ -123,6 +123,11 @@ async def user_details_callback(callback: CallbackQuery):
         return
 
     terms = "نعم ✔️" if details.get('terms_accepted') else "لا ⛔"
+    phone = html.escape(str(details.get('phone_number') or 'غير مشارك'))
+    phone_verified_at = details.get('phone_verified_at')
+    if hasattr(phone_verified_at, 'strftime'):
+        phone_verified_at = phone_verified_at.strftime('%Y-%m-%d %H:%M')
+    phone_verified_at = html.escape(str(phone_verified_at or '—'))
     text = (
         f"👤 <b>ملف المستخدم</b>\n\n"
         f"🔖 <b>Telegram ID:</b> <code>{details['telegram_id']}</code>\n"
@@ -131,6 +136,8 @@ async def user_details_callback(callback: CallbackQuery):
         f"🗝️ <b>Player ID:</b> <code>{html.escape(str(details.get('player_id') or 'غير متوفر'))}</code>\n"
         f"🔷 <b>رصيد البوت:</b> <code>{int(details.get('bot_balance', 0)):,} SYP</code>\n"
         f"🕹️ <b>رصيد اللعبة:</b> <code>{int(details.get('game_balance', 0)):,} ل.س جديدة</code>\n"
+        f"📱 <b>رقم الهاتف:</b> <code>{phone}</code>\n"
+        f"🕒 <b>وقت التحقق:</b> <code>{phone_verified_at}</code>\n"
         f"📃 <b>وافق على الشروط:</b> {terms}\n\n"
         f"📊 <b>ملخص المعاملات</b>\n"
         f"• الإجمالي: <code>{details['tx_count']}</code>\n"
@@ -3811,12 +3818,19 @@ def _admin_user_keyboard(user):
 
 def _admin_user_profile_text(user):
     status = '⛔ محظور' if user.get('is_banned') else '✔️ نشط'
+    phone = html.escape(str(user.get('phone_number') or 'غير مشارك'))
+    phone_verified_at = user.get('phone_verified_at')
+    if hasattr(phone_verified_at, 'strftime'):
+        phone_verified_at = phone_verified_at.strftime('%Y-%m-%d %H:%M')
+    phone_verified_at = html.escape(str(phone_verified_at or '—'))
     return (
         f"🧑‍💼 <b>ملف المستخدم</b> — {status}\n\n"
         f"🔖 <b>Telegram ID:</b> <code>{html.escape(str(user.get('telegram_id')))}</code>\n"
         f"🏷️ <b>Username:</b> <code>{html.escape(str(user.get('telegram_username') or 'بدون معرف'))}</code>\n"
         f"🕹️ <b>حساب iChancy:</b> <code>{html.escape(str(user.get('ichancy_username') or 'غير مرتبط'))}</code>\n"
         f"🗝️ <b>Player ID:</b> <code>{html.escape(str(user.get('player_id') or 'غير متوفر'))}</code>\n"
+        f"📱 <b>رقم الهاتف:</b> <code>{phone}</code>\n"
+        f"🕒 <b>وقت التحقق:</b> <code>{phone_verified_at}</code>\n"
         f"🔷 <b>رصيد البوت:</b> <code>{int(user.get('bot_balance') or 0):,} SYP</code>\n"
         f"🕹️ <b>رصيد اللعبة:</b> <code>{int(user.get('game_balance') or 0):,} ل.س جديدة</code>\n"
         f"📃 <b>الشروط:</b> {'نعم ✔️' if user.get('terms_accepted') else 'لا ⛔'}\n"

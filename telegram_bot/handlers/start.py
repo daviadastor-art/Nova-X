@@ -4,7 +4,7 @@ import html
 import logging
 import re
 from aiogram import Router, F
-from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, ReactionTypeEmoji, WebAppInfo
+from aiogram.types import Message, CallbackQuery, InlineKeyboardButton, ReactionTypeEmoji, WebAppInfo, ReplyKeyboardRemove
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import Command, CommandObject
@@ -25,6 +25,7 @@ from telegram_bot.middlewares.terms_check import (
 )
 from telegram_bot.miniapp_shortcuts import resolve_miniapp_shortcut
 from telegram_bot.game_logs import send_game_log_message
+from telegram_bot.phone_verification import phone_request_keyboard, phone_request_text
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -413,6 +414,14 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
         await asyncio.to_thread(repo.create_user, telegram_id, message.from_user.username)
         user = await asyncio.to_thread(repo.get_user, telegram_id)
 
+    # Require the user's own Telegram contact before any normal bot service is shown.
+    if not is_admin_user(user_id) and not (user and user.get('phone_number')):
+        if message.chat.type == 'private':
+            await message.answer(phone_request_text(), reply_markup=phone_request_keyboard(), parse_mode='HTML')
+        else:
+            await message.answer('📱 افتح المحادثة الخاصة مع البوت وأرسل /start لمشاركة رقمك والمتابعة.')
+        return
+
     # المستخدم العادي لا يرى القائمة الرئيسية قبل قبول الشروط
     if not is_admin_user(user_id) and user and not user.get('terms_accepted'):
         # ─── الكابتشا أولاً: كابتشا ← اشتراك إجباري ← شروط ← إنشاء حساب ───
@@ -432,6 +441,26 @@ async def cmd_start(message: Message, state: FSMContext, command: CommandObject,
         return
 
     await show_main_menu(message, user_id, user_record=user)
+
+
+@router.message(F.contact)
+async def handle_shared_phone(message: Message, state: FSMContext, terms_user=None, phone_was_saved=False):
+    """Continue onboarding after the middleware accepts the owner's Telegram contact."""
+    user = terms_user or await asyncio.to_thread(repo.get_user, str(message.from_user.id))
+    if not user or not user.get('phone_number'):
+        await message.answer('ما قدرنا نتحقق من رقمك. استخدم زر «مشاركة رقم هاتفي» بالخاص مع البوت.')
+        return
+    await state.clear()
+    status_text = (
+        '✅ <b>تم تسجيل رقمك بأمان</b>، وما فيك تغيّره أو تحذفه من البوت.'
+        if phone_was_saved else '✅ رقم هاتفك مسجّل مسبقاً بملفك.'
+    )
+    if not user.get('terms_accepted'):
+        await message.answer(status_text, reply_markup=ReplyKeyboardRemove(), parse_mode='HTML')
+        await message.answer(get_terms_text(), reply_markup=get_terms_keyboard(), parse_mode='HTML')
+        return
+    await message.answer(status_text, reply_markup=ReplyKeyboardRemove(), parse_mode='HTML')
+    await show_main_menu(message, message.from_user.id, user_record=user)
 
 
 # ================================================================
@@ -475,8 +504,9 @@ async def delete_confirm_callback(callback: CallbackQuery):
     deleted_user = await asyncio.to_thread(repo.get_user, telegram_id) or {}
     await asyncio.to_thread(repo.delete_user_completely, telegram_id)
     # 🌟 (Update 20 / Perf) إبطال كاش قبول الشروط فوراً حتى لا يمر حساب محذوف من الميدلوير
-    from telegram_bot.middlewares.terms_check import invalidate_terms_cache
+    from telegram_bot.middlewares.terms_check import invalidate_terms_cache, invalidate_user_status_cache
     invalidate_terms_cache(telegram_id)
+    invalidate_user_status_cache(telegram_id)
     from telegram_bot.middlewares.captcha import clear_captcha
     clear_captcha(telegram_id)
     await send_game_log_message(

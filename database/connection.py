@@ -249,6 +249,8 @@ class DatabaseManager:
             ichancy_email VARCHAR(150),
             player_id VARCHAR(100),
             ichancy_created_at TIMESTAMP WITH TIME ZONE,
+            phone_number VARCHAR(32),
+            phone_verified_at TIMESTAMP WITH TIME ZONE,
             bot_balance BIGINT DEFAULT 0,
             game_balance BIGINT DEFAULT 0,
             referred_by VARCHAR(50),
@@ -959,6 +961,8 @@ class DatabaseManager:
         alter_users_total_deposits = "ALTER TABLE users ADD COLUMN IF NOT EXISTS total_deposits BIGINT DEFAULT 0;"
         alter_users_vip_tier = "ALTER TABLE users ADD COLUMN IF NOT EXISTS vip_tier INT DEFAULT 0;"
         alter_users_ichancy_created_at = "ALTER TABLE users ADD COLUMN IF NOT EXISTS ichancy_created_at TIMESTAMP WITH TIME ZONE;"
+        alter_users_phone_number = "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(32);"
+        alter_users_phone_verified_at = "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified_at TIMESTAMP WITH TIME ZONE;"
         alter_settings_usd_rate_auto_enabled = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_enabled BOOLEAN DEFAULT FALSE;"
         alter_settings_usd_rate_auto_updated_at = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_updated_at TIMESTAMP WITH TIME ZONE;"
         alter_settings_usd_rate_auto_last_attempt_at = "ALTER TABLE bot_settings ADD COLUMN IF NOT EXISTS usd_rate_auto_last_attempt_at TIMESTAMP WITH TIME ZONE;"
@@ -1090,6 +1094,8 @@ class DatabaseManager:
             alter_users_total_deposits,
             alter_users_vip_tier,
             alter_users_ichancy_created_at,
+            alter_users_phone_number,
+            alter_users_phone_verified_at,
             alter_settings_usd_rate_auto_enabled,
             alter_settings_usd_rate_auto_updated_at,
             alter_settings_usd_rate_auto_last_attempt_at,

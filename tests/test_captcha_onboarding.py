@@ -1,9 +1,11 @@
 import unittest
 from unittest.mock import patch
+from aiogram.types import Contact
 
 from telegram_bot import captcha_image
 from telegram_bot.middlewares import captcha as cap
 from telegram_bot.handlers import onboarding
+from telegram_bot.phone_verification import is_own_contact, normalize_contact_phone
 
 
 class CaptchaImageTests(unittest.TestCase):
@@ -87,6 +89,24 @@ class OnboardingCredentialTests(unittest.TestCase):
 
     def test_username_suffix_refresh_stays_valid(self):
         self.assertIsNotNone(onboarding.validate_username(onboarding.refresh_username_suffix("ahmad482")))
+
+
+class PhoneVerificationTests(unittest.TestCase):
+    def test_normalizes_whitespace_but_preserves_international_number(self):
+        self.assertEqual(normalize_contact_phone("  +963 944-123-456  "), "+963 944-123-456")
+
+    def test_rejects_empty_malformed_and_unreasonable_numbers(self):
+        for value in (None, "", "abc12345", "+123", "1" * 21):
+            with self.subTest(value=value):
+                self.assertIsNone(normalize_contact_phone(value))
+
+    def test_contact_must_belong_to_sending_telegram_user(self):
+        own = Contact(phone_number="+963944123456", first_name="Test", user_id=12345)
+        someone_elses = Contact(phone_number="+963944123456", first_name="Test", user_id=67890)
+        manually_entered = Contact(phone_number="+963944123456", first_name="Test")
+        self.assertTrue(is_own_contact(own, 12345))
+        self.assertFalse(is_own_contact(someone_elses, 12345))
+        self.assertFalse(is_own_contact(manually_entered, 12345))
 
 
 if __name__ == "__main__":

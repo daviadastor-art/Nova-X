@@ -395,8 +395,6 @@ async def check_agent_balance_and_alert(bot: Bot):
         threshold = int(bot_settings.get('agent_balance_alert_threshold') or getattr(settings, 'AGENT_BALANCE_ALERT_THRESHOLD', 100000))
 
         if agent_balance < threshold:
-            admin_ids = [item.strip() for item in str(getattr(settings, "ADMIN_IDS", settings.ADMIN_ID)).split(",") if item.strip()]
-
             alert_text = (
                 "🚧 <b>تنبيه: رصيد الكاشيرة منخفض</b>\n\n"
                 "الرصيد الحالي دون الحدّ المحدد، وقد يؤثر ذلك على استمرارية العمليات.\n\n"
@@ -408,22 +406,14 @@ async def check_agent_balance_and_alert(bot: Bot):
                 "• يرجى شحن رصيد الكاشيرة لضمان استمرارية العمليات."
             )
 
-            # 🌟 إرسال إلى قناة السجلات
+            # هذا التنبيه تشغيلي داخلي: يُرسل إلى مجموعة السجلات فقط، وليس إلى المشرفين على الخاص.
             log_channel_id = getattr(settings, "GAME_LOG_GROUP_ID", None)
             if log_channel_id:
                 try:
                     await bot.send_message(chat_id=log_channel_id, text=alert_text, parse_mode="HTML")
-                    logger.info("✔️ Agent balance low alert sent to log channel")
+                    logger.info("✔️ Agent balance low alert sent to operations group")
                 except Exception as e:
-                    logger.warning(f"Failed to send agent balance low alert to log channel: {e}")
-
-            # إرسال إلى المشرفين
-            for admin_id in admin_ids:
-                try:
-                    await bot.send_message(chat_id=admin_id, text=alert_text, parse_mode="HTML")
-                    logger.warning(f"🚧 Agent balance alert sent to admin {admin_id}: {agent_balance:,} ل.س جديدة")
-                except Exception as e:
-                    logger.warning(f"Failed to send agent balance alert to {admin_id}: {e}")
+                    logger.warning(f"Failed to send agent balance low alert to operations group: {e}")
 
     except Exception as e:
         logger.error(f"⛔ Agent balance check error: {e}", exc_info=True)

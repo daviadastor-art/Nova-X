@@ -3,7 +3,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from telegram_bot import ai_assistant
-from telegram_bot.handlers.start import ai_assistant_answer_handler, get_ai_action_intent, get_ai_action_keyboard
+from telegram_bot.handlers.start import (
+    ai_assistant_answer_handler,
+    enforce_ai_payment_action_line,
+    get_ai_action_intent,
+    get_ai_action_keyboard,
+)
 from telegram_bot.middlewares.captcha import start_captcha
 from telegram_bot.middlewares.terms_check import get_captcha_prompt_text
 
@@ -81,6 +86,19 @@ class AIAssistantExperienceTests(unittest.TestCase):
                 self.assertEqual(get_ai_action_intent(question), intent)
                 keyboard = get_ai_action_keyboard(question)
                 self.assertEqual(keyboard.inline_keyboard[0][0].callback_data, f"ai_pay:{intent}")
+
+    def test_syriatel_cash_request_shows_provider_button_and_matching_cta(self):
+        question = "بدي اشحن سرياتيل كاش"
+        keyboard = get_ai_action_keyboard(question)
+        button = keyboard.inline_keyboard[0][0]
+        self.assertEqual(button.callback_data, "ai_pay:deposit_syriatel")
+        self.assertEqual(button.text, "🔹 Syriatel Cash")
+
+        answer = enforce_ai_payment_action_line(
+            "💸 طريقة الشحن\n\n👈 اضغط زر شحن البوت للمتابعة.", question
+        )
+        self.assertIn("👈 اضغط زر «🔹 Syriatel Cash»", answer)
+        self.assertNotIn("شحن البوت", answer)
 
     def test_link_and_guide_requests_are_classified(self):
         cases = (

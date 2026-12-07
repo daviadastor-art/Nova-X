@@ -86,18 +86,18 @@ AI_ACTION_KEYWORDS = {
 # intent -> (existing callback, button text, flow, currency); callback handlers keep
 # ownership of validation, availability checks, confirmation, and all actual money actions.
 AI_PAYMENT_ROUTES = {
-    "deposit_syriatel": ("dep_gate_syriatel", "فتح شحن Syriatel Cash", "deposit", "syp"),
-    "deposit_sham_syp": ("dep_gate_sham_syp", "فتح شحن Sham Cash (SYP)", "deposit", "syp"),
-    "deposit_sham_usd": ("dep_gate_sham_usd", "فتح شحن Sham Cash (USD)", "deposit", "usd"),
-    "deposit_wish_usd": ("dep_gate_wish_usd", "فتح شحن Wish Money (USD)", "deposit", "usd"),
-    "deposit_usdt_polygon": ("dep_gate_usdt_polygon", "فتح شحن USDT Polygon", "deposit", "usd"),
-    "deposit_usdt_trc": ("dep_gate_usdt_trc", "فتح شحن USDT TRC20", "deposit", "usd"),
-    "deposit_usdt_bep": ("dep_gate_usdt_bep", "فتح شحن USDT BEP20", "deposit", "usd"),
-    "withdraw_syriatel": ("wit_gate_syriatel", "فتح سحب Syriatel Cash", "withdraw", "syp"),
-    "withdraw_sham_syp": ("wit_gate_sham_syp", "فتح سحب Sham Cash (SYP)", "withdraw", "syp"),
-    "withdraw_sham_usd": ("wit_gate_sham_usd", "فتح سحب Sham Cash (USD)", "withdraw", "usd"),
-    "withdraw_usdt_trc": ("wit_gate_usdt_trc", "فتح سحب USDT TRC20", "withdraw", "usd"),
-    "withdraw_usdt_bep": ("wit_gate_usdt_bep", "فتح سحب USDT BEP20", "withdraw", "usd"),
+    "deposit_syriatel": ("dep_gate_syriatel", "🔹 Syriatel Cash", "deposit", "syp"),
+    "deposit_sham_syp": ("dep_gate_sham_syp", "📲 Sham Cash (SYP)", "deposit", "syp"),
+    "deposit_sham_usd": ("dep_gate_sham_usd", "📲 Sham Cash (USD)", "deposit", "usd"),
+    "deposit_wish_usd": ("dep_gate_wish_usd", "💸 Wish Money (USD)", "deposit", "usd"),
+    "deposit_usdt_polygon": ("dep_gate_usdt_polygon", "🪙 USDT - Polygon", "deposit", "usd"),
+    "deposit_usdt_trc": ("dep_gate_usdt_trc", "🪙 USDT - TRC20", "deposit", "usd"),
+    "deposit_usdt_bep": ("dep_gate_usdt_bep", "🪙 USDT - BEP20", "deposit", "usd"),
+    "withdraw_syriatel": ("wit_gate_syriatel", "🔹 Syriatel Cash", "withdraw", "syp"),
+    "withdraw_sham_syp": ("wit_gate_sham_syp", "📲 Sham Cash (SYP)", "withdraw", "syp"),
+    "withdraw_sham_usd": ("wit_gate_sham_usd", "📲 Sham Cash (USD)", "withdraw", "usd"),
+    "withdraw_usdt_trc": ("wit_gate_usdt_trc", "🪙 USDT - TRC20", "withdraw", "usd"),
+    "withdraw_usdt_bep": ("wit_gate_usdt_bep", "🪙 USDT - BEP20", "withdraw", "usd"),
 }
 
 
@@ -192,6 +192,22 @@ def get_ai_action_keyboard(question: str):
             premium_button(text=label, url=url)
         ]])
     return None
+
+
+def enforce_ai_payment_action_line(answer: str, question: str) -> str:
+    """Keep AI prose aligned with the exact allowlisted payment button shown below it."""
+    route = AI_PAYMENT_ROUTES.get(get_ai_action_intent(question))
+    if not route:
+        return answer
+    _callback_data, label, flow, _currency = route
+    lines = (answer or "").strip().splitlines()
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if lines and any(token in lines[-1].casefold() for token in ("👈", "اضغط", "اكبس", "زر ", "كبسة")):
+        lines.pop()
+    flow_label = "الشحن" if flow == "deposit" else "السحب"
+    lines.append(f"👈 اضغط زر «{label}» لفتح شاشة {flow_label}.")
+    return "\n".join(lines)
 
 
 # 🛠️ إصلاح: قائمة الأدمن مع التسامح مع عدم وجود ADMIN_IDS في الإعدادات
@@ -849,6 +865,7 @@ async def _deliver_ai_answer(message: Message, state: FSMContext, telegram_id: s
     await state.clear()
     ok = answer != AI_UNAVAILABLE_MESSAGE
     if ok:
+        answer = enforce_ai_payment_action_line(answer, question)
         add_to_conversation(telegram_id, "user", sanitize_user_text(question))
         add_to_conversation(telegram_id, "assistant", answer)
         text = format_ai_answer_html(answer, intent=intent, sensitive=has_sensitive_data(question))

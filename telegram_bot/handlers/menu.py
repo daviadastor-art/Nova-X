@@ -1077,7 +1077,115 @@ async def send_shamcash_auto_message(bot, text):
         return False
 
 
-async def auto_approve_cash_deposit(bot, tx_id, external_ref=None, provider_label='Syriatel Cash', reviewer='auto_syriatel'):
+def _provider_transaction_value(transaction, keys):
+    """Return the first scalar provider transaction field matching known aliases."""
+    if not isinstance(transaction, dict):
+        return None
+    for key in keys:
+        value = transaction.get(key)
+        if isinstance(value, (str, int, float)) and str(value).strip():
+            return str(value).strip()
+    return None
+
+
+def _format_auto_deposit_report(tx_id, tx, user, profile, provider_label, external_ref,
+                                provider_transaction, display_name, approval_result,
+                                bonus_amount, public_bonus_amount, vip_deposit_bonus,
+                                vip_upgrade_reward, vip_deposit_pct, bonus_rule):
+    """Build a detailed, factual report for a provider-verified deposit."""
+    telegram_id = str(tx.get('user_telegram_id') or '')
+    currency = str(tx.get('original_currency') or 'SYP').upper()
+    original_amount = tx.get('original_amount')
+    if original_amount is None:
+        original_amount = tx.get('amount') or 0
+    try:
+        original_amount_text = f"{float(original_amount):,.2f}".rstrip('0').rstrip('.')
+    except (TypeError, ValueError):
+        original_amount_text = str(original_amount)
+    amount_added = int(float(tx.get('amount') or 0))
+
+    elapsed_text = "غير معروف"
+    created_at = tx.get('created_at')
+    if created_at:
+        try:
+            started = created_at if isinstance(created_at, datetime) else datetime.fromisoformat(str(created_at).replace('Z', '+00:00'))
+            now = datetime.now(started.tzinfo) if started.tzinfo else datetime.now()
+            elapsed = max(0, int((now - started).total_seconds()))
+            if elapsed < 60:
+                elapsed_text = f"{elapsed} ثانية"
+            elif elapsed < 3600:
+                elapsed_text = f"{elapsed // 60} دقيقة"
+            else:
+                elapsed_text = f"{elapsed // 3600} ساعة و{(elapsed % 3600) // 60} دقيقة"
+        except (TypeError, ValueError, OverflowError):
+            pass
+
+    if 'sham' in str(provider_label).lower():
+        provider_name = 'شام كاش • سوري' if currency == 'SYP' else f'شام كاش • {currency}'
+    else:
+        provider_name = 'سيريتل كاش'
+    user_name = display_name or user.get('telegram_username') or 'غير متوفر'
+    player_id = user.get('player_id') or '—'
+    ichancy_username = user.get('ichancy_username') or '—'
+    sender = _provider_transaction_value(provider_transaction, (
+        'sender', 'from', 'from_account', 'from_address', 'sender_account',
+        'sender_address', 'sender_id', 'from_gsm', 'sender_gsm', 'source_account',
+    )) or 'غير متوفر من المزوّد'
+    receiving_code = _provider_transaction_value(provider_transaction, (
+        'receive_code', 'receiver_code', 'recipient_code', 'to', 'to_account',
+        'to_address', 'receiver', 'receiver_account', 'receiver_address',
+        'account_address', 'destination',
+    )) or tx.get('payment_destination') or 'غير متوفر'
+    ref_text = external_ref or tx.get('external_ref') or '—'
+    bonus_actual = int(approval_result.get('bonus_added', bonus_amount) or 0)
+    bonus_before = int(user.get('bonus_balance_before', user.get('bonus_balance')) or 0)
+    bonus_after = int(approval_result.get('new_bonus_balance', bonus_before) or 0)
+
+    bonus_parts = []
+    if public_bonus_amount > 0 and bonus_rule:
+        bonus_parts.append(f"عرض: {public_bonus_amount:,} ل.س ({html.escape(str(bonus_rule.get('title') or 'بونص'))})")
+    if vip_deposit_bonus > 0:
+        bonus_parts.append(f"VIP: {vip_deposit_bonus:,} ل.س ({vip_deposit_pct:g}%)")
+    if vip_upgrade_reward > 0:
+        bonus_parts.append(f"مكافأة ترقية VIP: {vip_upgrade_reward:,} ل.س")
+    if bonus_actual > 0:
+        bonus_text = f"مُنح {bonus_actual:,} ل.س — " + ("؛ ".join(bonus_parts) if bonus_parts else "مكافأة الإيداع")
+    else:
+        bonus_text = "لم يُمنح — لم ينطبق بونص مؤهل على هذا الإيداع"
+
+    spins_text = "فُعّلت 1 لفة مجانية للاعب" if approval_result.get('daily_spin_added') else "لم تُضف لفة مجانية (لم تتحقق أهلية اللفة اليومية)"
+    return (
+        f"✅ <b>إيداع مُتحقَّق منه تلقائياً — {html.escape(provider_name)}</b>\n"
+        f"🆔 طلب <code>#{tx_id}</code> • ⏱ {html.escape(elapsed_text)} منذ الإنشاء\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"👤 {html.escape(str(user_name))}\n"
+        f"🔢 معرّفه <code>{html.escape(str(player_id))}</code> • آيدي <code>{html.escape(telegram_id)}</code>\n"
+        f"🎮 حساب iChancy: <code>{html.escape(str(ichancy_username))}</code>\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"💰 المبلغ: <code>{html.escape(original_amount_text)} {html.escape(currency)}</code> (أُضيف <code>{amount_added:,} ل.س</code>)\n"
+        f"🧾 رقم العملية: <code>{html.escape(str(ref_text))}</code>\n"
+        f"📤 المرسل: <code>{html.escape(str(sender))}</code>\n"
+        f"📥 كود الاستقبال: <code>{html.escape(str(receiving_code))}</code>\n"
+        "━━━━━━━━━━━━━━━\n"
+        "📌 الحالة: تحقق البوت من المزوّد وأضاف الرصيد بلا تدخل بشري\n"
+        "━━━━━━━━━━━━━━━\n"
+        "📊 ملف اللاعب\n"
+        f"• إيداعات مقبولة: <code>{int(profile.get('deposit_count') or 0)}</code>\n"
+        f"• إجمالي إيداعاته: <code>{int(profile.get('total_deposits') or 0):,} ل.س</code>\n"
+        f"• إجمالي سحوباته: <code>{int(profile.get('total_withdrawals') or 0):,} ل.س</code>\n"
+        f"💼 رصيده في البوت الآن: <code>{int(approval_result.get('new_balance') or 0):,} ل.س</code>\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"♻️ رصيد البونص السابق: <code>{bonus_before:,} ل.س</code> • بعد الإيداع: <code>{bonus_after:,} ل.س</code>\n"
+        "ملاحظة: هذا التقرير يعرض حالة البونص الفعلية؛ مسار الإيداع الحالي لا يصفّر البونص القديم تلقائياً.\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"🎁 البونص: {html.escape(bonus_text)}\n"
+        "ملاحظة: البونص الفعلي المضاف محسوب بعد تطبيق قواعد العرض وVIP ومنع التكرار.\n"
+        "━━━━━━━━━━━━━━━\n"
+        f"🎡 {html.escape(spins_text)}"
+    )
+
+
+async def auto_approve_cash_deposit(bot, tx_id, external_ref=None, provider_label='Syriatel Cash', reviewer='auto_syriatel', provider_transaction=None, display_name=None):
     """قبول إيداع نقدي تلقائياً بعد تحقق API، مع نفس منطق البونصات الرئيسي."""
     tx = await asyncio.to_thread(repo.get_transaction_by_id, tx_id)
     if not tx or tx.get('status') != 'pending':
@@ -1089,6 +1197,7 @@ async def auto_approve_cash_deposit(bot, tx_id, external_ref=None, provider_labe
         return {'ok': False, 'reason': 'external_ref_used'}
     if external_ref:
         await asyncio.to_thread(repo.set_transaction_external_ref, tx_id, external_ref)
+    user_before = await asyncio.to_thread(repo.get_user, tx.get('user_telegram_id')) or {}
 
     # أفضل بونص عام/فلاش
     bonus_info = await asyncio.to_thread(repo.calculate_best_deposit_bonus, deposit_amount, tx.get('payment_method'), tx.get('user_telegram_id'))
@@ -1193,13 +1302,34 @@ async def auto_approve_cash_deposit(bot, tx_id, external_ref=None, provider_labe
         ),
         parse_mode="HTML"
     )
-    auto_log_text = (
-        f"✔️ <b>قبول إيداع {provider_label} تلقائي</b>\n\n"
-        f"📍 الطلب: <code>#{tx_id}</code>\n"
-        f"🧑‍💼 المستخدم: <code>{tx['user_telegram_id']}</code>\n"
-        f"🔢 العملية: <code>{external_ref or '—'}</code>\n"
-        f"🪙 المبلغ: {_fmt_syp_dual(deposit_amount)}\n"
-        f"🧧 البونص: <code>{bonus_amount:,} ل.س جديدة</code>"
+    profile = {'deposit_count': 0, 'total_deposits': 0, 'total_withdrawals': 0}
+    try:
+        profile_row = await asyncio.to_thread(
+            DatabaseManager.execute_query,
+            """SELECT
+                   COUNT(*) FILTER (WHERE type = 'deposit_bot' AND status IN ('approved', 'completed')),
+                   COALESCE(SUM(amount) FILTER (WHERE type = 'deposit_bot' AND status IN ('approved', 'completed')), 0),
+                   COALESCE(SUM(amount) FILTER (WHERE type = 'withdraw_bot' AND status IN ('approved', 'completed')), 0)
+               FROM transactions WHERE user_telegram_id = %s""",
+            (str(tx['user_telegram_id']),), fetch='one'
+        )
+        if profile_row:
+            profile = {
+                'deposit_count': int(profile_row[0] or 0),
+                'total_deposits': int(float(profile_row[1] or 0)),
+                'total_withdrawals': int(float(profile_row[2] or 0)),
+            }
+    except Exception as e:
+        logger.warning("Auto deposit profile stats unavailable: %s", e)
+
+    auto_log_text = _format_auto_deposit_report(
+        tx_id=tx_id, tx=tx, user={**user, 'bonus_balance_before': user_before.get('bonus_balance')},
+        profile=profile, provider_label=provider_label,
+        external_ref=external_ref, provider_transaction=provider_transaction,
+        display_name=display_name, approval_result=result, bonus_amount=bonus_amount,
+        public_bonus_amount=public_bonus_amount, vip_deposit_bonus=vip_deposit_bonus,
+        vip_upgrade_reward=vip_upgrade_reward, vip_deposit_pct=vip_deposit_pct,
+        bonus_rule=bonus_rule,
     )
     await send_log_message(bot, auto_log_text)
     # إرسال إشعار القبول النهائي إلى قناة مزود الدفع نفسه، وليس دائماً إلى قناة Syriatel.
@@ -2389,6 +2519,8 @@ async def confirm_my_deposit_callback(callback: CallbackQuery, state: FSMContext
                             callback.bot, tx_id, external_ref=external_ref,
                             provider_label=auto_provider,
                             reviewer='auto_syriatel' if gateway == 'syriatel' else 'auto_shamcash',
+                            provider_transaction=verify.get('transaction'),
+                            display_name=getattr(callback.from_user, 'full_name', None),
                         )
                         if approved.get('ok'):
                             auto_verified = True

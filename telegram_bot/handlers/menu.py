@@ -1579,7 +1579,7 @@ WHEEL_TERMS_PATHS = [
 
 def _wheel_bot_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [premium_button(text="فتح Mega Spin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
+        [premium_button(text="فتح Nova-x Spin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
         [
             premium_button(text="📜 الشروط والأحكام", callback_data="wheel_terms"),
             premium_button(text="🎁 الجوائز", callback_data="wheel_prizes")
@@ -1591,7 +1591,7 @@ def _wheel_bot_keyboard():
 
 def _wheel_prizes_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [premium_button(text="فتح Mega Spin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
+        [premium_button(text="فتح Nova-x Spin", web_app=WebAppInfo(url=get_wheel_url()), icon_custom_emoji_id="5859717477860122503", style="success")],
         [
             premium_button(text="📜 الشروط والأحكام", callback_data="wheel_terms"),
             premium_button(text="↩️ العودة للعجلة", callback_data="wheel_menu")
@@ -1621,7 +1621,7 @@ def _wheel_bot_text(state):
 
 
 async def _edit_wheel_message(message, text, reply_markup):
-    """تعديل رسالة Mega Spin سواء كانت نصاً أو صورة مع caption."""
+    """تعديل رسالة Nova-x Spin سواء كانت نصاً أو صورة مع caption."""
     if getattr(message, 'photo', None):
         return await message.edit_caption(caption=text, reply_markup=reply_markup, parse_mode="HTML")
     return await message.edit_text(text, reply_markup=reply_markup, parse_mode="HTML")
@@ -1642,7 +1642,7 @@ async def wheel_menu_callback(callback: CallbackQuery):
             parse_mode="HTML"
         )
     except Exception as exc:
-        logger.warning(f"Mega Spin banner message fallback: {exc}")
+        logger.warning(f"Nova-x Spin banner message fallback: {exc}")
         try:
             # Keep the original menu intact and send a text card if the optional banner is absent.
             await callback.message.answer(text, reply_markup=_wheel_bot_keyboard(), parse_mode="HTML")
@@ -1650,12 +1650,12 @@ async def wheel_menu_callback(callback: CallbackQuery):
             try:
                 await _edit_wheel_message(callback.message, text, _wheel_bot_keyboard())
             except Exception:
-                logger.exception("Mega Spin text fallback failed")
+                logger.exception("Nova-x Spin text fallback failed")
     else:
         try:
             await callback.message.delete()
         except Exception:
-            logger.debug("Could not delete the previous menu after opening Mega Spin", exc_info=True)
+            logger.debug("Could not delete the previous menu after opening Nova-x Spin", exc_info=True)
     await safe_answer_callback(callback)
 
 
@@ -1686,7 +1686,7 @@ async def wheel_prizes_callback(callback: CallbackQuery):
         'luck': 'حظ أوفر',
         'nothing': 'حظ أوفر بالمرة القادمة',
     }
-    lines = ["🎁 الجوائز الموجودة في Mega Spin", "", "كل لفة يتم اختيار نتيجتها عشوائياً من الجوائز المفعّلة حالياً:", ""]
+    lines = ["🎁 الجوائز الموجودة في Nova-x Spin", "", "كل لفة يتم اختيار نتيجتها عشوائياً من الجوائز المفعّلة حالياً:", ""]
     for index, prize in enumerate(prizes, 1):
         label = str(prize.get('label') or 'جائزة')
         kind = type_names.get(prize.get('type'), prize.get('type') or 'جائزة')
@@ -1736,20 +1736,20 @@ async def wheel_buy_confirm_callback(callback: CallbackQuery):
 
 @router.callback_query(F.data == "wheel_terms")
 async def wheel_terms_callback(callback: CallbackQuery):
-    """إرسال صور الشروط والأحكام المرفقة من داخل شاشة Mega Spin."""
+    """إرسال صور الشروط والأحكام المرفقة من داخل شاشة Nova-x Spin."""
     try:
         await callback.message.answer_media_group([
             InputMediaPhoto(media=FSInputFile(WHEEL_TERMS_PATHS[0])),
             InputMediaPhoto(media=FSInputFile(WHEEL_TERMS_PATHS[1])),
         ])
         await callback.message.answer(
-            "📜 <b>شروط وأحكام Mega Spin</b>\n\nاقرأ الصور المرفقة قبل استخدام العجلة.",
+            "📜 <b>شروط وأحكام Nova-x Spin</b>\n\nاقرأ الصور المرفقة قبل استخدام العجلة.",
             reply_markup=_wheel_bot_keyboard(),
             parse_mode="HTML",
         )
         await safe_answer_callback(callback, "تم إرسال الشروط والأحكام")
     except Exception as exc:
-        logger.error(f"Mega Spin terms send failed: {exc}", exc_info=True)
+        logger.error(f"Nova-x Spin terms send failed: {exc}", exc_info=True)
         await safe_answer_callback(callback, "تعذّر إرسال الشروط حالياً.", show_alert=True)
 
 
@@ -1773,7 +1773,7 @@ async def _notify_oxapay_admin_review(bot, tx, reason):
     tx_id = int(tx.get('id'))
     gateway = html.escape(str(tx.get('payment_network') or tx.get('payment_method') or 'USDT'))
     track_id = html.escape(str(tx.get('oxapay_track_id') or 'غير متوفر'))
-    order_id = html.escape(str(tx.get('oxapay_order_id') or f'MEGA-{tx_id}'))
+    order_id = html.escape(str(tx.get('oxapay_order_id') or f'NOVAX-{tx_id}'))
     text = (
         "⚠️ <b>مراجعة يدوية مطلوبة — تعذّر التحقق من OxaPay</b>\n\n"
         f"📍 الطلب: <code>#{tx_id}</code>\n"
@@ -2192,11 +2192,11 @@ async def process_deposit_amount(message: Message, state: FSMContext):
                 await message.reply("⚠️ <b>تعذّر إنشاء طلب الشحن</b>\n\nحاول مجدداً لاحقاً.", parse_mode="HTML")
                 await state.clear()
                 return
-            order_id = f"MEGA-{tx_id}"
+            order_id = f"NOVAX-{tx_id}"
             try:
                 payment = await oxapay.create_white_label_payment(
                     amount_usdt=amount_usdt, network=gateway.replace('usdt_', ''),
-                    order_id=order_id, description=f"Mega bot deposit #{tx_id}"
+                    order_id=order_id, description=f"Nova-x bot deposit #{tx_id}"
                 )
                 await asyncio.to_thread(repo.set_oxapay_payment_details, tx_id, track_id=payment['track_id'], order_id=order_id,
                     network=payment.get('network') or gateway, address=payment['address'],
@@ -2361,7 +2361,7 @@ async def process_deposit_proof(message: Message, state: FSMContext):
         else:
             amount_to_save_syp = amount
 
-    short_tx_code = "MEGA-D-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    short_tx_code = "NOVAX-D-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
     await state.update_data(
         photo_id=photo_id,
@@ -2954,7 +2954,7 @@ async def confirm_withdraw_callback(callback: CallbackQuery, state: FSMContext):
             await safe_answer_callback(callback, "بيانات السحب غير مكتملة.", show_alert=True)
             return
 
-    short_tx_code = "MEGA-W-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
+    short_tx_code = "NOVAX-W-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=6))
 
     # خصم الرصيد وإنشاء طلب السحب داخل عملية ذرية واحدة في قاعدة البيانات.
     # هذا يمنع الضغط المزدوج ويضمن عدم خصم الرصيد بدون إنشاء طلب.
@@ -3117,8 +3117,8 @@ async def admin_panel_callback(callback: CallbackQuery):
         await safe_answer_callback(callback, "⛔ هذه اللوحة للمشرفين فقط.", show_alert=True)
         return
     try:
-        from telegram_bot.handlers.admin import caesar_control_panel
-        await caesar_control_panel(callback)
+        from telegram_bot.handlers.admin import novax_control_panel
+        await novax_control_panel(callback)
     except Exception as e:
         logger.error(f"admin_panel_callback failed: {e}")
         await safe_edit_text(
@@ -3294,7 +3294,7 @@ async def contests_menu_callback(callback: CallbackQuery):
     if not contests:
         await safe_edit_text(
             callback.message,
-            "✨ <b>مسابقات Mega</b>\n\nلا توجد مسابقات مفتوحة حالياً. تابعنا لمعرفة الجديد.",
+            "✨ <b>مسابقات Nova-x</b>\n\nلا توجد مسابقات مفتوحة حالياً. تابعنا لمعرفة الجديد.",
             reply_markup=get_user_menu_keyboard(callback.from_user.id),
             parse_mode="HTML"
         )
@@ -3302,7 +3302,7 @@ async def contests_menu_callback(callback: CallbackQuery):
         return
     await safe_edit_text(
         callback.message,
-        "✨ <b>مسابقات Mega</b>\n\nاختر المسابقة التي ترغب بالمشاركة فيها:",
+        "✨ <b>مسابقات Nova-x</b>\n\nاختر المسابقة التي ترغب بالمشاركة فيها:",
         reply_markup=get_contests_list_keyboard(contests),
         parse_mode="HTML"
     )
@@ -3477,7 +3477,7 @@ async def process_contest_proof(message: Message, state: FSMContext):
 
 @router.callback_query(F.data == "jackpot_menu")
 async def jackpot_menu_callback(callback: CallbackQuery):
-    await send_coming_soon(callback, "✨ مسابقات Mega")
+    await send_coming_soon(callback, "✨ مسابقات Nova-x")
 
 
 @router.callback_query(F.data == "offers_menu")
@@ -4249,7 +4249,7 @@ async def process_gift_amount(message: Message, state: FSMContext):
         await message.answer("⛔ <b>المبلغ أقل من الحد الأدنى</b>\n\nالحد الأدنى لكود الهدية هو 1,000 SYP.", parse_mode="HTML")
         return
 
-    code = "MEGA-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
+    code = "NOVAX-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
     success, msg = await asyncio.to_thread(repo.create_gift, str(message.from_user.id), amount, code)
     if not success:
         await message.answer(f"⛔ <b>تعذّر إنشاء كود الهدية</b>\n\n{html.escape(str(msg))}", reply_markup=get_user_menu_keyboard(message.from_user.id), parse_mode="HTML")
@@ -4299,9 +4299,9 @@ async def process_gift_redeem(message: Message, state: FSMContext):
             sender_id = gift_data.get('sender_telegram_id', 'Unknown')
             amount = gift_data.get('amount', 0)
             normalized_code = str(code).strip().upper()
-            if normalized_code.startswith('MEGA-PLAY-'):
+            if normalized_code.startswith('NOVAX-PLAY-'):
                 type_label = "🎟️ رصيد مقيّد لشحن اللعبة فقط"
-            elif normalized_code.startswith(('MEGA-BONUS-', 'CAESAR-BONUS-')):
+            elif normalized_code.startswith(('NOVAX-BONUS-', 'NOVAX-BONUS-')):
                 type_label = "🧧 بونص لعب غير قابل للسحب"
             else:
                 type_label = "💳 كاش قابل للسحب"

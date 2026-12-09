@@ -34,7 +34,7 @@ def get_captcha_revealed_keyboard():
 def get_user_app_url():
     """🌟 Mini App للمستخدم عبر مسار جديد لكسر كاش Telegram WebView نهائياً."""
     base = getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')
-    return f"{base}/user-app-pingo?v=caesar-handoff-v8-20260715"
+    return f"{base}/user-app-pingo?v=novax-handoff-v8-20260715"
 
 
 def get_guides_url():
@@ -46,7 +46,7 @@ def get_guides_url():
 def get_wheel_url():
     """رابط Mini App عجلة الحظ مع كاسر كاش صريح."""
     base = getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')
-    return f"{base}/wheel?v=mega-wheel-v1"
+    return f"{base}/wheel?v=novax-wheel-v1"
 
 
 def get_main_menu_keyboard(is_admin=False):
@@ -67,7 +67,7 @@ def get_main_menu_keyboard(is_admin=False):
             premium_button(text="➕ شحن iChancy", callback_data="deposit_game_acc", icon_custom_emoji_id="5949437596621872513")
         ],
         [premium_button(text="🧭 حساب iChancy", callback_data="ichancy_menu")],
-        [premium_button(text="Mega Spin", callback_data="wheel_menu", icon_custom_emoji_id="5859717477860122503", style="success")],
+        [premium_button(text="Nova-x Spin", callback_data="wheel_menu", icon_custom_emoji_id="5859717477860122503", style="success")],
         [
             premium_button(text="🧧 إهداء رصيد", callback_data="gift_send"),
             premium_button(text="🎟️ كود هدية", callback_data="gift_redeem")
@@ -77,15 +77,15 @@ def get_main_menu_keyboard(is_admin=False):
             premium_button(text="🔁 السجل", callback_data="history_menu")
         ],
         [
-            premium_button(text="🗂️ رسالة للإدارة", url=getattr(settings, 'SUPPORT_LINK', 'https://t.me/Mega_1Mega')),
-            premium_button(text="📨 تواصل معنا", url=getattr(settings, 'FORCE_SUBSCRIPTION_INVITE_URL', 'https://t.me/Mega_1Mega'))
+            premium_button(text="🗂️ رسالة للإدارة", url=getattr(settings, 'SUPPORT_LINK', 'https://t.me/Nova-x_1Nova-x')),
+            premium_button(text="📨 تواصل معنا", url=getattr(settings, 'FORCE_SUBSCRIPTION_INVITE_URL', 'https://t.me/Nova-x_1Nova-x'))
         ],
         [
             premium_button(text="📍 الشروط", callback_data="show_terms_only"),
             premium_button(text="💬 الشروحات", web_app=WebAppInfo(url=get_guides_url()))
         ],
         [
-            premium_button(text="✨ مسابقات Mega", callback_data="contests_menu"),
+            premium_button(text="✨ مسابقات Nova-x", callback_data="contests_menu"),
             premium_button(text="🕹️ ألعاب iChancy", web_app=WebAppInfo(url=repo.get_button_link('games_url')))
         ],
         [premium_button(text="🧧 العروض والبونصات", callback_data="offers_menu")],

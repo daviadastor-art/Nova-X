@@ -37,11 +37,11 @@ CONTEST_CHANNEL_ID = os.getenv('CONTEST_CHANNEL_ID')
 
 # الاشتراك الإجباري بالقناة. القناة العامة يمكن فحصها عبر اسم المستخدم مباشرة.
 FORCE_SUBSCRIPTION_CHAT_ID = os.getenv(
-    'FORCE_SUBSCRIPTION_CHAT_ID', '@Mega_1Mega'
-).strip() or '@Mega_1Mega'
+    'FORCE_SUBSCRIPTION_CHAT_ID', '@Nova-x_1Nova-x'
+).strip() or '@Nova-x_1Nova-x'
 FORCE_SUBSCRIPTION_INVITE_URL = os.getenv(
     'FORCE_SUBSCRIPTION_INVITE_URL',
-    'https://t.me/Mega_1Mega'
+    'https://t.me/Nova-x_1Nova-x'
 ).strip()
 
 # 🆕 إعدادات التقرير اليومي
@@ -54,8 +54,8 @@ DAILY_REPORT_ENABLED = os.getenv('DAILY_REPORT_ENABLED', 'true').lower() == 'tru
 AGENT_BALANCE_ALERT_THRESHOLD = int(os.getenv('AGENT_BALANCE_ALERT_THRESHOLD', '100000'))
 
 # Support Handles
-SUPPORT_LINK = os.getenv('SUPPORT_LINK', 'https://t.me/Mega_1Mega')
-SUPPORT_USERNAME = os.getenv('SUPPORT_USERNAME', '@Mega_1Mega')
+SUPPORT_LINK = os.getenv('SUPPORT_LINK', 'https://t.me/Nova-x_1Nova-x')
+SUPPORT_USERNAME = os.getenv('SUPPORT_USERNAME', '@Nova-x_1Nova-x')
 
 # Public iChancy Links
 WEBSITE_URL = os.getenv('WEBSITE_URL', 'https://www.ichancy100.com')

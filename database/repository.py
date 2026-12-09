@@ -719,7 +719,7 @@ def create_withdraw_transaction_atomic(
 
     تنفّذ هذه الدالة الخطوات الحساسة داخل transaction واحدة:
     1) قفل صف المستخدم لمنع الضغط المزدوج/التوازي.
-    2) التأكد من عدم وميغا طلب سحب معلّق لنفس المستخدم.
+    2) التأكد من عدم ونوفا طلب سحب معلّق لنفس المستخدم.
     3) التأكد من كفاية الرصيد.
     4) خصم الرصيد.
     5) إنشاء سجل معاملة السحب بحالة pending.
@@ -1977,7 +1977,7 @@ def create_gift_campaign(name, reward_type, code_mode, reward_amount, max_redemp
         )
         row = cursor.fetchone()
         campaign_id = int(row[0])
-        prefix = 'MEGA-BONUS' if reward_type == 'bonus' else 'MEGA-CASH'
+        prefix = 'NOVAX-BONUS' if reward_type == 'bonus' else 'NOVAX-CASH'
         code_count = max_uses if code_mode == 'unique' else 1
         per_code_limit = 1 if code_mode == 'unique' else max_uses
         codes = []
@@ -2070,7 +2070,7 @@ def create_admin_game_code_batch(admin_id, code_count, amount, users_per_code):
         batch_id = int(cursor.fetchone()[0])
         codes = []
         for _ in range(count):
-            code = f'MEGA-PLAY-C{batch_id}-{secrets.token_hex(6).upper()}'
+            code = f'NOVAX-PLAY-C{batch_id}-{secrets.token_hex(6).upper()}'
             cursor.execute(
                 """INSERT INTO gift_campaign_codes
                    (campaign_id, code, max_redemptions, redemptions_count, is_active)
@@ -2106,7 +2106,7 @@ def get_admin_game_code_batches(limit=20):
                COALESCE(SUM(cc.max_redemptions - cc.redemptions_count), 0) AS remaining_uses
         FROM gift_campaigns c
         JOIN gift_campaign_codes cc ON cc.campaign_id = c.id
-        WHERE cc.code LIKE 'MEGA-PLAY-%%'
+        WHERE cc.code LIKE 'NOVAX-PLAY-%%'
         GROUP BY c.id
         ORDER BY c.created_at DESC
         LIMIT %s
@@ -2125,7 +2125,7 @@ def get_admin_game_code_batch(batch_id):
                COALESCE(SUM(cc.max_redemptions - cc.redemptions_count), 0) AS remaining_uses
         FROM gift_campaigns c
         JOIN gift_campaign_codes cc ON cc.campaign_id = c.id
-        WHERE c.id = %s AND cc.code LIKE 'MEGA-PLAY-%%'
+        WHERE c.id = %s AND cc.code LIKE 'NOVAX-PLAY-%%'
         GROUP BY c.id
         """,
         (int(batch_id),), fetch='one'
@@ -2137,7 +2137,7 @@ def get_admin_game_code_batch_codes(batch_id):
         """
         SELECT id, code, max_redemptions, redemptions_count, is_active
         FROM gift_campaign_codes
-        WHERE campaign_id = %s AND code LIKE 'MEGA-PLAY-%%'
+        WHERE campaign_id = %s AND code LIKE 'NOVAX-PLAY-%%'
         ORDER BY id ASC
         """,
         (int(batch_id),), fetch='all'
@@ -2223,12 +2223,12 @@ def redeem_campaign_code(code, receiver_id):
         if requires_ichancy and not user[1]:
             conn.rollback()
             return {'found': True, 'ok': False, 'reason': 'ichancy_required', 'message': 'هذه الحملة متاحة للمستخدمين الذين لديهم حساب iChancy مرتبط.'}
-        if normalized.startswith(('MEGA-PLAY-', 'MEGA-BONUS-', 'CAESAR-BONUS-')):
+        if normalized.startswith(('NOVAX-PLAY-', 'NOVAX-BONUS-', 'NOVAX-BONUS-')):
             cursor.execute(
                 """SELECT r.id FROM gift_campaign_redemptions r
                    JOIN gift_campaign_codes cc ON cc.id=r.code_id
                    WHERE r.user_telegram_id=%s
-                     AND (UPPER(cc.code) LIKE 'MEGA-PLAY-%%' OR UPPER(cc.code) LIKE 'MEGA-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
+                     AND (UPPER(cc.code) LIKE 'NOVAX-PLAY-%%' OR UPPER(cc.code) LIKE 'NOVAX-BONUS-%%' OR UPPER(cc.code) LIKE 'NOVAX-BONUS-%%')
                      AND r.redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                    LIMIT 1""",
                 (receiver_tid,)
@@ -2239,7 +2239,7 @@ def redeem_campaign_code(code, receiver_id):
             cursor.execute(
                 """SELECT id FROM gifts
                    WHERE receiver_telegram_id=%s AND sender_telegram_id LIKE 'ADMIN:%%'
-                     AND (UPPER(code) LIKE 'MEGA-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
+                     AND (UPPER(code) LIKE 'NOVAX-BONUS-%%' OR UPPER(code) LIKE 'NOVAX-BONUS-%%')
                      AND redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                    LIMIT 1""",
                 (receiver_tid,)
@@ -2276,7 +2276,7 @@ def redeem_campaign_code(code, receiver_id):
             """,
             (code_id,)
         )
-        if normalized.startswith('MEGA-PLAY-'):
+        if normalized.startswith('NOVAX-PLAY-'):
             cursor.execute(
                 """UPDATE users SET promo_pending_balance=COALESCE(promo_pending_balance,0)+%s
                    WHERE telegram_id=%s RETURNING promo_pending_balance""",
@@ -2338,12 +2338,12 @@ def redeem_gift(code, receiver_id):
         gift = cursor.fetchone()
         if not gift:
             conn.rollback()
-            return False, "كود الهدية هذا غير موميغا!"
+            return False, "كود الهدية هذا غير مونوفا!"
 
         gift_id, sender_telegram_id, dedicated_receiver, amount, is_redeemed = gift
         amount_int = int(amount)
         code_upper = normalized_code.upper()
-        is_bonus_gift = code_upper.startswith('MEGA-BONUS-') or code_upper.startswith('CAESAR-BONUS-')
+        is_bonus_gift = code_upper.startswith('NOVAX-BONUS-') or code_upper.startswith('NOVAX-BONUS-')
 
         if is_redeemed:
             conn.rollback()
@@ -2362,7 +2362,7 @@ def redeem_gift(code, receiver_id):
                 SELECT id FROM gifts
                 WHERE receiver_telegram_id = %s
                   AND sender_telegram_id LIKE 'ADMIN:%%'
-                  AND (UPPER(code) LIKE 'MEGA-BONUS-%%' OR UPPER(code) LIKE 'CAESAR-BONUS-%%')
+                  AND (UPPER(code) LIKE 'NOVAX-BONUS-%%' OR UPPER(code) LIKE 'NOVAX-BONUS-%%')
                   AND redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                 LIMIT 1
                 """,
@@ -2387,7 +2387,7 @@ def redeem_gift(code, receiver_id):
                 """SELECT r.id FROM gift_campaign_redemptions r
                    JOIN gift_campaign_codes cc ON cc.id=r.code_id
                    WHERE r.user_telegram_id=%s
-                     AND (UPPER(cc.code) LIKE 'MEGA-PLAY-%%' OR UPPER(cc.code) LIKE 'MEGA-BONUS-%%' OR UPPER(cc.code) LIKE 'CAESAR-BONUS-%%')
+                     AND (UPPER(cc.code) LIKE 'NOVAX-PLAY-%%' OR UPPER(cc.code) LIKE 'NOVAX-BONUS-%%' OR UPPER(cc.code) LIKE 'NOVAX-BONUS-%%')
                      AND r.redeemed_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
                    LIMIT 1""",
                 (receiver_tid,)
@@ -2446,7 +2446,7 @@ def get_bot_settings():
     else:
         settings_dict = DatabaseManager.execute_query_dict("SELECT * FROM bot_settings WHERE id = 1", fetch='one')
     if not settings_dict:
-        # 🛡️ حماية: ضمان وميغا السجل الافتراضي قبل أي استخدام
+        # 🛡️ حماية: ضمان ونوفا السجل الافتراضي قبل أي استخدام
         DatabaseManager.execute_query(
             "INSERT INTO bot_settings (id, exchange_rate, usd_buy_rate, usd_sell_rate, withdraw_commission, agent_balance, game_min_deposit_syp, agent_revenue_percent, min_deposit_syp, min_deposit_usd, min_withdraw_syp, min_withdraw_usd, syp_version) "
             "VALUES (1, 1, 14000, 15000, 10, 0, 20000, 30, 20000, 5, 25000, 10, 'new') ON CONFLICT (id) DO NOTHING;"
@@ -2987,7 +2987,7 @@ def get_bonus_rule(rule_id):
 
 
 def update_bonus_rule(rule_id, title=None, percent=None, payment_method=None, min_amount_syp=None, max_bonus_syp=None, first_deposit_only=None):
-    """تحديث عرض بونص موميغا."""
+    """تحديث عرض بونص مونوفا."""
     rule = get_bonus_rule(rule_id)
     if not rule:
         return False
@@ -4229,7 +4229,7 @@ def add_prediction_entry_safe(card_id, user_telegram_id, selected_option):
         return {'ok': False, 'reason': 'not_saved'}
     return {'ok': True, 'entry_id': entry_id}
 
-# ==================== مسابقات القيصر ====================
+# ==================== مسابقات Nova-x ====================
 
 def create_contest(title, description, contest_type='first_approved', reward_type='gift_code', reward_amount=0, winners_limit=1, requires_proof=True, created_by=None):
     query = """
@@ -4351,14 +4351,14 @@ def approve_contest_entry(entry_id, reviewed_by=None):
         reward_type = str(contest.get('reward_type') or 'bonus_code')
         if reward_type in ('bonus_code', 'gift_code'):
             import secrets
-            gift_code = f"MEGA-BONUS-{secrets.token_hex(4).upper()}"
+            gift_code = f"NOVAX-BONUS-{secrets.token_hex(4).upper()}"
             cursor.execute(
                 "INSERT INTO gifts (sender_telegram_id, receiver_telegram_id, code, amount, is_redeemed) VALUES (%s, %s, %s, %s, FALSE)",
                 (f"CONTEST:{contest.get('id')}:BONUS", str(entry.get('user_telegram_id')), gift_code, reward_amount)
             )
         elif reward_type == 'cash_code':
             import secrets
-            gift_code = f"MEGA-CASH-{secrets.token_hex(4).upper()}"
+            gift_code = f"NOVAX-CASH-{secrets.token_hex(4).upper()}"
             cursor.execute(
                 "INSERT INTO gifts (sender_telegram_id, receiver_telegram_id, code, amount, is_redeemed) VALUES (%s, %s, %s, %s, FALSE)",
                 (f"CONTEST:{contest.get('id')}:CASH", str(entry.get('user_telegram_id')), gift_code, reward_amount)
@@ -5227,7 +5227,7 @@ def spin_wheel_wallet_atomic(telegram_id):
             if amount:
                 cursor.execute("UPDATE users SET bot_balance=bot_balance+%s WHERE telegram_id=%s", (amount, str(telegram_id)))
         elif ptype == 'code' and value > 0:
-            gift_code = f"MEGA-CASH-{secrets.token_hex(4).upper()}"
+            gift_code = f"NOVAX-CASH-{secrets.token_hex(4).upper()}"
             cursor.execute(
                 "INSERT INTO gifts (sender_telegram_id, receiver_telegram_id, code, amount, is_redeemed) VALUES (%s,%s,%s,%s,FALSE)",
                 (f"WHEEL:{telegram_id}", str(telegram_id), gift_code, value)
@@ -5898,7 +5898,7 @@ def get_lb_last_refresh():
 
 
 def insert_leaderboard_result(week_start, rank, player_id, telegram_id, username, weekly_turnover, prize_syp):
-    """أرشفة نتيجة لاعب لأسبوع معيّن. يعيد id عند الإدراج أو None لو موميغاة مسبقاً (Idempotent)."""
+    """أرشفة نتيجة لاعب لأسبوع معيّن. يعيد id عند الإدراج أو None لو مونوفاة مسبقاً (Idempotent)."""
     row = DatabaseManager.execute_query(
         """
         INSERT INTO turnover_leaderboard_results (week_start, rank, player_id, telegram_id, username, weekly_turnover, prize_syp)
@@ -5948,7 +5948,7 @@ def rollover_leaderboard_baselines(new_cycle_start):
 
 def get_lb_last_results(week_start=None, limit=10):
     """آخر أسبوع مؤرشف مع نتائجه (مرتبة).
-    إذا لم تُمرّر week_start نجلب أحدث أسبوع موميغا في الأرشيف."""
+    إذا لم تُمرّر week_start نجلب أحدث أسبوع مونوفا في الأرشيف."""
     if week_start is None:
         row = DatabaseManager.execute_query("SELECT MAX(week_start) FROM turnover_leaderboard_results", fetch='one')
         if not row or not row[0]:

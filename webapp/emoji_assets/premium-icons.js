@@ -11,9 +11,9 @@
     ['support',/دعم|مساعدة/],['contact',/تواصل|رسالة/],['guide',/شرح|الشروحات|دليل/],['website',/الموقع|فتح الموقع/],
     ['download',/تحميل|تنزيل/],['back',/عودة|رجوع/],['home',/الرئيسية|الرئيسية/],['close',/إغلاق/],
     ['confirm',/تأكيد|موافق|إرسال|اعتماد/],['cancel',/إلغاء/],['loading',/انتظار|جاري|تحميل/],['security',/أمان|حماية|صلاحيات/],
-    ['maintenance',/صيانة|فحص|اختبار/],['brand',/Mega/],['welcome',/أهلاً|مرحب/]
+    ['maintenance',/صيانة|فحص|اختبار/],['brand',/Nova-x/],['welcome',/أهلاً|مرحب/]
   ];
   const findKey=text=>{for(const [key,re] of rules)if(re.test(text))return key;return null};
-  const make=(key)=>{const data=manifest[key];if(!data)return null;const span=document.createElement('span');span.className='mega-premium-icon';span.setAttribute('aria-hidden','true');const img=document.createElement('img');img.src=data.png;img.alt='';img.loading='lazy';span.append(img);return span};
-  document.querySelectorAll('button,a,[role="button"],.card-title,.section-title,.badge,.greet,h1,h2,h3').forEach(el=>{if(el.closest('script,style,code,pre'))return;const key=findKey(el.textContent||'');if(!key||el.querySelector('.mega-premium-icon'))return;const icon=make(key);if(icon)el.prepend(icon)});
+  const make=(key)=>{const data=manifest[key];if(!data)return null;const span=document.createElement('span');span.className='novax-premium-icon';span.setAttribute('aria-hidden','true');const img=document.createElement('img');img.src=data.png;img.alt='';img.loading='lazy';span.append(img);return span};
+  document.querySelectorAll('button,a,[role="button"],.card-title,.section-title,.badge,.greet,h1,h2,h3').forEach(el=>{if(el.closest('script,style,code,pre'))return;const key=findKey(el.textContent||'');if(!key||el.querySelector('.novax-premium-icon'))return;const icon=make(key);if(icon)el.prepend(icon)});
 })();

@@ -410,7 +410,7 @@ class IChancyClient:
         return None
 
     def _get_player_id(self, target_username, max_attempts=5, delay_seconds=2):
-        logger.info(f"[Caesar_Bot] Fetching Player ID for iChancy username: {target_username}")
+        logger.info(f"[Nova-x_Bot] Fetching Player ID for iChancy username: {target_username}")
         target_username = str(target_username).strip()
         if not target_username:
             return None
@@ -432,14 +432,14 @@ class IChancyClient:
 
         for attempt in range(1, max_attempts + 1):
             try:
-                logger.info(f"[Caesar_Bot] Player ID fetch attempt {attempt}/{max_attempts} for {target_username}")
+                logger.info(f"[Nova-x_Bot] Player ID fetch attempt {attempt}/{max_attempts} for {target_username}")
                 data = self._fetch_player_statistics_page(base_payload)
                 result_data = data.get('result')
                 if isinstance(result_data, dict):
                     records = result_data.get('records', [])
                     player_id = self._extract_player_id_from_records(records, target_username)
                     if player_id:
-                        logger.info(f"[Caesar_Bot] Player ID found by exact filter: {player_id}")
+                        logger.info(f"[Nova-x_Bot] Player ID found by exact filter: {player_id}")
                         return player_id
 
                 logger.warning("Player ID not found with exact filter, attempting fallback search...")
@@ -454,22 +454,22 @@ class IChancyClient:
                     fallback_records = fallback_result.get('records', [])
                     player_id = self._extract_player_id_from_records(fallback_records, target_username)
                     if player_id:
-                        logger.info(f"[Caesar_Bot] Player ID found by fallback search: {player_id}")
+                        logger.info(f"[Nova-x_Bot] Player ID found by fallback search: {player_id}")
                         return player_id
 
                 if attempt < max_attempts:
-                    logger.warning(f"[Caesar_Bot] Player ID not visible yet. Waiting {delay_seconds}s before retry...")
+                    logger.warning(f"[Nova-x_Bot] Player ID not visible yet. Waiting {delay_seconds}s before retry...")
                     time.sleep(delay_seconds)
             except Exception as e:
                 logger.error(f"Error fetching player ID on attempt {attempt}: {e}")
                 if attempt < max_attempts:
                     time.sleep(delay_seconds)
 
-        logger.error(f"[Caesar_Bot] Failed to fetch Player ID after {max_attempts} attempts for {target_username}")
+        logger.error(f"[Nova-x_Bot] Failed to fetch Player ID after {max_attempts} attempts for {target_username}")
         return None
 
     def _register_account(self, username, password, email, parent_id=None):
-        logger.info(f"[Caesar_Bot] Submitting registration for username: {username} with email: {email}")
+        logger.info(f"[Nova-x_Bot] Submitting registration for username: {username} with email: {email}")
         # iChancy expects the player to be assigned to the authenticated agent.
         # iChancy's registration permission is attached to the configured
         # parent/affiliate account. Prefer PARENT_ID (the documented setting),
@@ -480,7 +480,7 @@ class IChancyClient:
             or self._normalize_agent_id(getattr(settings, "AGENT_ID", None))
         )
         logger.info(
-            "[Caesar_Bot] Registration target: endpoint=%s, agent_id=%s, configured_agent_id=%s, configured_parent_id=%s",
+            "[Nova-x_Bot] Registration target: endpoint=%s, agent_id=%s, configured_agent_id=%s, configured_parent_id=%s",
             self._official_api_base_url,
             registration_parent_id or "<missing>",
             self._normalize_agent_id(getattr(settings, "AGENT_ID", None)) or "<invalid>",
@@ -706,7 +706,7 @@ class IChancyClient:
             try:
                 data = self._fetch_player_statistics_page(payload)
             except Exception as e:
-                logger.error(f"[Caesar_Bot] Bulk stats fetch failed on page {page}: {e}")
+                logger.error(f"[Nova-x_Bot] Bulk stats fetch failed on page {page}: {e}")
                 break
             result = data.get('result') if isinstance(data, dict) else None
             records = result.get('records') if isinstance(result, dict) else None
@@ -726,7 +726,7 @@ class IChancyClient:
                 results[str(player_id)] = {'username': str(username), 'turnover': turnover}
             if len(records) < page_size:
                 break
-        logger.info(f"[Caesar_Bot] Bulk stats fetched: {len(results)} players (field={safe_field})")
+        logger.info(f"[Nova-x_Bot] Bulk stats fetched: {len(results)} players (field={safe_field})")
         return results
 
     async def get_all_players_stats_bulk(self, field_name='totalBet', max_pages=40, page_size=500):

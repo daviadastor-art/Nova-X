@@ -50,7 +50,7 @@
 
   <!-- Title Bar -->
   <rect x="40" y="30" width="1120" height="70" rx="15" fill="rgba(255,255,255,0.03)" stroke="rgba(255,215,0,0.2)" stroke-width="1" filter="url(#cardShadow)"/>
-  <text x="80" y="72" class="title" font-size="28" font-weight="900" fill="url(#goldGrad)" filter="url(#glow)">📦 Ichancy100 — Complete Project Structure</text>
+  <text x="80" y="72" class="title" font-size="28" font-weight="900" fill="url(#goldGrad)" filter="url(#glow)">📦 Nova-x — Complete Project Structure</text>
   <text x="80" y="92" class="title" font-size="13" fill="#7a8a9a">Ready for deployment • Telegram Mini App + Bot + API + Dashboard</text>
 
   <!-- Legend -->
@@ -70,7 +70,7 @@
     <!-- Root -->
     <g class="folder">
       <rect x="0" y="0" width="380" height="28" rx="6" fill="rgba(255,215,0,0.1)" stroke="rgba(255,215,0,0.3)" stroke-width="1"/>
-      <text x="12" y="19" fill="#FFD700" font-weight="900" font-size="14">📁 Ichancy100/ (Project Root)</text>
+      <text x="12" y="19" fill="#FFD700" font-weight="900" font-size="14">📁 Nova-x/ (Project Root)</text>
       <text x="385" y="19" class="new-badge" font-size="10" fill="#00d68f" font-weight="800">ZIP READY ✓</text>
     </g>
 
@@ -214,7 +214,7 @@
       <text x="20" y="30" fill="#FFD700" font-weight="900" font-size="15">🎨 NEW: Bot Logo in Mini App Header</text>
       <g font-size="11" transform="translate(20, 42)">
         <text x="0" y="0" fill="#f0f0f0">• Created <tspan fill="#FFD700" font-weight="800">bot_logo.svg</tspan> — Vector logo (120×120 viewBox)</text>
-        <text x="0" y="20" fill="#f0f0f0">• Gold/Black theme matching "Caesar/القيصر" branding</text>
+        <text x="0" y="20" fill="#f0f0f0">• Gold/Black theme matching "Nova-x/Nova-x" branding</text>
         <text x="0" y="40" fill="#f0f0f0">• Crown icon + "ICHANCY" text + golden glow effects</text>
         <text x="0" y="60" fill="#f0f0f0">• Integrated in <tspan fill="#4a9eff" font-weight="800">user_app.html</tspan> &amp; <tspan fill="#4a9eff" font-weight="800">user_app_pingo.html</tspan> headers</text>
         <text x="0" y="80" fill="#f0f0f0">• Hover/active animations: scale + glow intensify</text>
@@ -240,9 +240,9 @@
     <!-- ZIP File Info -->
     <g transform="translate(0, 480)" filter="url(#cardShadow)">
       <rect x="0" y="0" width="540" height="100" rx="12" fill="rgba(0,214,143,0.08)" stroke="rgba(0,214,143,0.3)" stroke-width="1.5"/>
-      <text x="20" y="30" fill="#00d68f" font-weight="900" font-size="15">📦 Project Package: Ichancy100_complete.zip</text>
+      <text x="20" y="30" fill="#00d68f" font-weight="900" font-size="15">📦 Project Package: Nova-x_complete.zip</text>
       <g font-size="11" transform="translate(20, 42)">
-        <text x="0" y="0" fill="#f0f0f0">✅ Created at: <tspan fill="#00d68f" font-weight="700">/home/user/Ichancy100_complete.zip</tspan></text>
+        <text x="0" y="0" fill="#f0f0f0">✅ Created at: <tspan fill="#00d68f" font-weight="700">/home/user/Nova-x_complete.zip</tspan></text>
         <text x="0" y="20" fill="#f0f0f0">📊 Contains: <tspan fill="#00d68f" font-weight="700">50+ files</tspan> across <tspan fill="#00d68f" font-weight="700">8 directories</tspan></text>
         <text x="0" y="40" fill="#f0f0f0">🗜️ Size: Compressed <tspan fill="#00d68f" font-weight="700">~400KB</tspan> (source ~2MB)</text>
         <text x="0" y="60" fill="#f0f0f0">🚫 Excluded: .git, __pycache__, .arena, *.pyc</text>
@@ -257,7 +257,7 @@
       <g font-size="10" font-family="'JetBrains Mono', monospace" transform="translate(20, 42)" fill="#d0d0d0">
         <rect x="-10" y="-8" width="500" height="130" rx="6" fill="rgba(0,0,0,0.3)"/>
         <text x="0" y="12" fill="#00d68f"># 1. Extract &amp; enter</text>
-        <text x="0" y="30" fill="#e0e0e0">unzip Ichancy100_complete.zip &amp;&amp; cd Ichancy100</text>
+        <text x="0" y="30" fill="#e0e0e0">unzip Nova-x_complete.zip &amp;&amp; cd Nova-x</text>
         <text x="0" y="50" fill="#00d68f"># 2. Configure environment</text>
         <text x="0" y="68" fill="#e0e0e0">cp env.example .env  # Edit with your tokens</text>
         <text x="0" y="88" fill="#00d68f"># 3. Install deps &amp; run locally</text>
@@ -270,6 +270,6 @@
   <!-- Bottom bar -->
   <rect x="40" y="840" width="1120" height="40" rx="8" fill="rgba(255,255,255,0.02)" stroke="rgba(255,255,255,0.04)"/>
   <text x="600" y="865" text-anchor="middle" font-size="12" fill="#7a8a9a" font-weight="600">
-    Generated on 2026-07-14 • Ichancy100 v2.0 • Ready for Copy/Paste/Deploy
+    Generated on 2026-07-14 • Nova-x v2.0 • Ready for Copy/Paste/Deploy
   </text>
 </svg>

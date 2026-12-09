@@ -1,4 +1,4 @@
-# دليل النشر على Render — Caesar_Bot
+# دليل النشر على Render — Nova-x_Bot
 
 هذا المشروع يعمل حالياً بنظام:
 
@@ -14,7 +14,7 @@ Render Web Service + aiohttp Webhook
 
 ارفع ملفات المشروع إلى GitHub.
 
-تأكد أن الملفات الأساسية موميغاة:
+تأكد أن الملفات الأساسية مونوفاة:
 
 ```text
 requirements.txt
@@ -64,7 +64,7 @@ RENDER_EXTERNAL_URL=https://your-service-name.onrender.com
 
 ## 4. متغيرات البيئة
 
-أضف القيم الموميغاة في:
+أضف القيم المونوفاة في:
 
 ```text
 env.example
@@ -105,7 +105,7 @@ LOG_CHANNEL_ID
 
 1. أنشئ Project.
 2. انسخ Connection String.
-3. تأكد من وميغا:
+3. تأكد من ونوفا:
 
 ```text
 sslmode=require
@@ -126,7 +126,7 @@ DATABASE_URL=postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslm
 افتح Render Logs وتأكد من ظهور رسائل مثل:
 
 ```text
-Caesar_Bot is starting...
+Nova-x_Bot is starting...
 Database connection pool initialized successfully.
 Tables checked/created successfully.
 Starting web server on 0.0.0.0:PORT

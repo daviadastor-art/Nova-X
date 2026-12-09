@@ -198,7 +198,7 @@ async def _request(params):
     headers = {
         "X-Api-Key": token,
         "Accept": "application/json",
-        "User-Agent": "CaesarBot-SyriatelVerifier/1.0",
+        "User-Agent": "Nova-xBot-SyriatelVerifier/1.0",
     }
     timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT_SECONDS)
     for attempt in range(MAX_RETRIES):
@@ -515,7 +515,7 @@ async def transfer_shamcash(
     headers = {
         "X-Api-Key": token,
         "Accept": "application/json",
-        "User-Agent": "MegaBot-ShamCashPayout/1.0",
+        "User-Agent": "Nova-xBot-ShamCashPayout/1.0",
     }
     timeout = aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT_SECONDS)
     url = f"{BASE_URL}?resource=shamcash&action=transfer"

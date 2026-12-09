@@ -71,7 +71,7 @@
     <path d="M390 245 C520 185 655 230 810 155" stroke="#ffd45f" stroke-width="8" opacity="0.12" fill="none"/>
 
     <!-- header -->
-    <text x="600" y="166" class="title" font-size="28">👑 Caesar Club</text>
+    <text x="600" y="166" class="title" font-size="28">👑 Nova-x Club</text>
     <text x="600" y="196" class="sub" font-size="14">لوحة المكافآت واللعب الخاصة بك</text>
     <rect x="427" y="222" width="346" height="92" rx="26" class="cardGold"/>
     <text x="600" y="255" class="goldText" font-size="16" text-anchor="middle">أهلاً ياسمين — طبقة فارس 🥈</text>

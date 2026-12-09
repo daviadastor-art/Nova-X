@@ -79,7 +79,7 @@ class OnboardingCredentialTests(unittest.TestCase):
             self.assertIsNotNone(onboarding.validate_password(pw))
 
     def test_custom_input_validation(self):
-        self.assertEqual(onboarding.validate_username(" Mega99 "), "mega99")
+        self.assertEqual(onboarding.validate_username(" Nova-x99 "), "novax99")
         self.assertIsNone(onboarding.validate_username("ab"))
         self.assertIsNone(onboarding.validate_username("has space"))
         self.assertIsNone(onboarding.validate_username("أحمد123"))

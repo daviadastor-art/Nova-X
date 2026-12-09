@@ -24,7 +24,7 @@
   <g transform="translate(65,130)">
     <rect class="panel" rx="26" width="390" height="690"/>
     <text x="195" y="42" class="cardTitle">الخيار 1: Royal Neon</text>
-    <text x="195" y="70" class="tiny">فاخر — ذهبي/بنفسجي — مناسب لهوية القيصر</text>
+    <text x="195" y="70" class="tiny">فاخر — ذهبي/بنفسجي — مناسب لهوية Nova-x</text>
     <g transform="translate(195,260)" filter="url(#shadow)">
       <circle r="154" fill="#0b1020" stroke="url(#gold)" stroke-width="10"/>
       <path d="M0,0 L0,-140 A140,140 0 0,1 98.99,-98.99 Z" fill="#4810a8"/>

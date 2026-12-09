@@ -1,4 +1,4 @@
-# MEGA 👑 — Ichancy100 Telegram Bot
+# Nova-x 👑 — Nova-x Telegram Bot
 
 بوت تيليجرام متكامل لإدارة عمليات iChancy، يشمل:
 
@@ -100,7 +100,7 @@
 من لوحة الأدمن يمكن إنشاء كود بصيغة:
 
 ```text
-CAESAR-BOT-XXXXXXXX
+NOVAX-BOT-XXXXXXXX
 ```
 
 - لا يخصم من رصيد المشرف.
@@ -112,7 +112,7 @@ CAESAR-BOT-XXXXXXXX
 المستخدم يستطيع إنشاء كود من رصيده بصيغة:
 
 ```text
-CAESAR-XXXXXXXX
+NOVAX-XXXXXXXX
 ```
 
 - يتم خصم القيمة من رصيد المُرسل.
@@ -145,7 +145,7 @@ CAESAR-XXXXXXXX
 ## هيكل المشروع
 
 ```text
-Ichancy100/
+Nova-x/
 ├── config/
 │   └── settings.py
 ├── database/

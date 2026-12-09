@@ -120,7 +120,7 @@ def get_force_subscription_text() -> str:
     return (
         f'<tg-emoji emoji-id="{PREMIUM_EMOJI["security"]}">🔒</tg-emoji> '
         '<b>الاشتراك بالقناة مطلوب</b>\n\n'
-        'للاستفادة من خدمات <b>Mega</b>، اشترك بالقناة الرسمية أولاً.\n\n'
+        'للاستفادة من خدمات <b>Nova-x</b>، اشترك بالقناة الرسمية أولاً.\n\n'
         '• اضغط <b>اشترك بالقناة الآن</b>.\n'
         '• بعد الاشتراك، اضغط <b>تحقق من الاشتراك</b>.\n\n'
         f'<tg-emoji emoji-id="{PREMIUM_EMOJI["info"]}">ℹ️</tg-emoji> '

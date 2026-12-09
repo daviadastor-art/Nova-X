@@ -1,4 +1,4 @@
-# 🚀 Caesar_Bot / Ichancy100 — جميع متغيرات بيئة Render
+# 🚀 Nova-x_Bot / Nova-x — جميع متغيرات بيئة Render
 
 > **انسخ هذه القيم إلى: Render → Environment → Environment Variables**  
 > الملف المرجعي: `env.example` في المستودع (للاستخدام المحلي فقط)

@@ -733,7 +733,7 @@ class DatabaseManager:
         # قيمة الأكواد المقيّدة، لا تدخل في الرصيد النقدي القابل للسحب.
         alter_users_promo_pending_balance = "ALTER TABLE users ADD COLUMN IF NOT EXISTS promo_pending_balance BIGINT DEFAULT 0;"
         
-        # 🆕 (Update 14 Fix) ALTER TABLE لإضافة أعمدة شروط المكافآت لجدول موميغا
+        # 🆕 (Update 14 Fix) ALTER TABLE لإضافة أعمدة شروط المكافآت لجدول مونوفا
         alter_feat_bonus_min = "ALTER TABLE user_features_settings ADD COLUMN IF NOT EXISTS bonus_min_transfer BIGINT DEFAULT 20000;"
         alter_feat_bonus_threshold = "ALTER TABLE user_features_settings ADD COLUMN IF NOT EXISTS bonus_deposit_threshold BIGINT DEFAULT 100000;"
         alter_feat_bonus_days = "ALTER TABLE user_features_settings ADD COLUMN IF NOT EXISTS bonus_deposit_days INT DEFAULT 30;"

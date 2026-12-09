@@ -1,6 +1,6 @@
-/* Mega premium visual layer: additive only, original labels/content remain intact. */
-.mega-premium-icon{display:inline-flex;align-items:center;justify-content:center;width:1.45em;height:1.45em;margin-inline-end:.28em;vertical-align:-.34em;animation:megaPremiumFloat 3.6s ease-in-out infinite;filter:drop-shadow(0 2px 5px rgba(21,108,255,.22));}
-.mega-premium-icon img{width:100%;height:100%;object-fit:contain;display:block;}
-.mega-premium-icon.is-lottie{width:1.65em;height:1.65em;}
-@keyframes megaPremiumFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.06)}}
-@media(prefers-reduced-motion:reduce){.mega-premium-icon{animation:none!important}}
+/* Nova-x premium visual layer: additive only, original labels/content remain intact. */
+.novax-premium-icon{display:inline-flex;align-items:center;justify-content:center;width:1.45em;height:1.45em;margin-inline-end:.28em;vertical-align:-.34em;animation:novaxPremiumFloat 3.6s ease-in-out infinite;filter:drop-shadow(0 2px 5px rgba(21,108,255,.22));}
+.novax-premium-icon img{width:100%;height:100%;object-fit:contain;display:block;}
+.novax-premium-icon.is-lottie{width:1.65em;height:1.65em;}
+@keyframes novaxPremiumFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.06)}}
+@media(prefers-reduced-motion:reduce){.novax-premium-icon{animation:none!important}}

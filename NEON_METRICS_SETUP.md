@@ -27,7 +27,7 @@ NEON_PROJECT_ID=your_project_id_here
 
 ### 3. اختبار الميزة
 
-1. افتح **لوحة تحكم القيصر** (Mini App)
+1. افتح **لوحة تحكم Nova-x** (Mini App)
 2. اضغط **المزيد** → **حالة النظام**
 3. ستظهر بطاقة **Neon Database** مع:
    - Compute (ساعات)

@@ -17,7 +17,7 @@ if not os.environ.get('DATABASE_URL'):
 os.environ.setdefault('TELEGRAM_BOT_TOKEN', 'fake')
 os.environ.setdefault('ADMIN_TELEGRAM_ID', '999999')
 
-sys.path.insert(0, '/home/user/Ichancy100')
+sys.path.insert(0, '/home/user/Nova-x')
 
 from database.connection import DatabaseManager
 import database.repository as repo
@@ -134,7 +134,7 @@ after = {
 print(f"  📊 مجاميع اليوم:  {before['today_agg']:7.1f}ms → {after['today_agg']:6.1f}ms  (تسريع ×{before['today_agg']/max(after['today_agg'],0.01):.1f})")
 print(f"  📊 المستخدمون الخاملون: {before['inactive']:6.1f}ms → {after['inactive']:6.1f}ms  (×{before['inactive']/max(after['inactive'],0.01):.1f})")
 print(f"  📊 حجم المعتمد:  {before['volume']:7.1f}ms → {after['volume']:6.1f}ms  (×{before['volume']/max(after['volume'],0.01):.1f})")
-check("المؤشرات موميغاة بعد التهيئة", all(q("SELECT indexname FROM pg_indexes WHERE indexname=%s", (i,), fetch='one') for i in NEW_INDEXES))
+check("المؤشرات مونوفاة بعد التهيئة", all(q("SELECT indexname FROM pg_indexes WHERE indexname=%s", (i,), fetch='one') for i in NEW_INDEXES))
 plan_rows2 = q(f"EXPLAIN {TODAY_AGG}", fetch='all')
 plan2_txt = " | ".join(r.get('QUERY PLAN', '') for r in plan_rows2)
 check("مجاميع اليوم لم تعد تفحص تسلسلياً", 'Seq Scan' not in plan2_txt, plan2_txt[:100])
@@ -199,11 +199,11 @@ check("ضربة الكاش بلا أي استعلام DB", n2 == 0)
 check("تسريع الكاش أكبر من 10×", t1 / max(t2, 0.05) > 10, f"{t1:.0f}ms vs {t2:.2f}ms")
 
 print("=" * 66)
-print("🧪 [4] لوحة القيصر للمستخدم: الزمن + المفاتيح + عدّاد STMT")
+print("🧪 [4] لوحة Nova-x للمستخدم: الزمن + المفاتيح + عدّاد STMT")
 print("=" * 66)
 _qcount['n'] = 0
 t = time.perf_counter()
-payload = m._collect_user_me_payload_sync('u1', 'Caesar_Bot_Uname')
+payload = m._collect_user_me_payload_sync('u1', 'Nova-x_Bot_Uname')
 t_um = (time.perf_counter() - t) * 1000
 n_um = _qcount['n']
 print(f"  🚀 user_me collect: {t_um:.1f}ms بعدد {n_um} استعلام")

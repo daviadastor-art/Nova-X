@@ -26,7 +26,7 @@ BACKUP_LOCK = asyncio.Lock()
 
 def _backup_name() -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    return f"mega_database_backup_{stamp}.sql.gz"
+    return f"novax_database_backup_{stamp}.sql.gz"
 
 
 def _portable_sql_dump(database_url: str, sql_path: Path) -> None:
@@ -34,7 +34,7 @@ def _portable_sql_dump(database_url: str, sql_path: Path) -> None:
     connection = connect(database_url)
     try:
         with connection.cursor() as cursor, sql_path.open("w", encoding="utf-8") as output:
-            output.write("-- Mega portable database backup\nBEGIN;\n")
+            output.write("-- Nova-x portable database backup\nBEGIN;\n")
             cursor.execute("""
                 SELECT table_schema, table_name
                 FROM information_schema.tables
@@ -86,7 +86,7 @@ def create_database_backup() -> tuple[str, int]:
     if not database_url:
         raise RuntimeError("DATABASE_URL غير مضبوط")
     pg_dump = os.getenv("PG_DUMP_PATH") or shutil.which("pg_dump")
-    temp_dir = Path(tempfile.mkdtemp(prefix="mega_backup_"))
+    temp_dir = Path(tempfile.mkdtemp(prefix="novax_backup_"))
     sql_path = temp_dir / "database.sql"
     archive_path = temp_dir / _backup_name()
     try:

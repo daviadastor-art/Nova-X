@@ -245,7 +245,7 @@ class ShamCashWithdrawalRepositoryCreationTests(unittest.TestCase):
                 telegram_id="123",
                 amount=500,
                 payment_method="sham_syp",
-                transfer_number="Code: MEGA-W-TEST | Recipient: recipient-account",
+                transfer_number="Code: NOVAX-W-TEST | Recipient: recipient-account",
                 withdraw_recipient="recipient-account",
                 withdraw_net_amount=450,
                 withdraw_currency="SYP",
@@ -338,7 +338,7 @@ class ShamCashManualApprovalCallbackTests(unittest.TestCase):
             "withdraw_net_amount": 450,
             "withdraw_currency": "SYP",
             "user_telegram_id": "123",
-            "transfer_number": "Code: MEGA-W-TEST | Recipient: recipient-account",
+            "transfer_number": "Code: NOVAX-W-TEST | Recipient: recipient-account",
         }
         callback = SimpleNamespace(
             data="manual_approve_withdraw_71",

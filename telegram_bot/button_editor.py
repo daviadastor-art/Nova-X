@@ -21,7 +21,7 @@ from database.connection import DatabaseManager
 logger = logging.getLogger(__name__)
 
 VALID_STYLES = {"primary", "success", "danger"}
-SESSION_COOKIE = "mega_button_editor"
+SESSION_COOKIE = "novax_button_editor"
 SESSION_TTL = 6 * 60 * 60
 SENSITIVE_ACTION = re.compile(
     r"^(?:approve|reject)_(?:dep|withdraw|contest)(?:_|$)|^(?:dep|withdraw|contest)_reject_reason(?:\||$)|^(?:recheck_dep|recheck_oxapay)(?:_|$)",

@@ -15,7 +15,7 @@ def main():
         assert token in DASH
     for token in ('SUPPORT_TEMPLATES','saveSupportDraft','restoreSupportDraft','clearSupportDraft'):
         assert token in DASH
-    assert "sessionStorage.setItem('caesar_admin_last_tab'" in DASH
+    assert "sessionStorage.setItem('novax_admin_last_tab'" in DASH
     assert 'setInterval(loadDashboard' not in DASH and 'setInterval(loadControlCenter' not in DASH
     assert 'الاعتماد/الرفض يبقى من قناة المراجعة' in MAIN
     print('PASS: operations room uses dashboard counts and oldest-request data')

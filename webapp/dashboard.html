@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>✨ لوحة تحكم Mega</title>
+<title>✨ لوحة تحكم Nova-x</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:-apple-system,'Segoe UI',Tahoma,sans-serif}
@@ -311,7 +311,7 @@
 <!-- ===== الشريط العلوي ===== -->
 <div class="top-bar">
   <div class="top-bar-header">
-    <h1>✨ لوحة تحكم Mega</h1>
+    <h1>✨ لوحة تحكم Nova-x</h1>
     <span class="time" id="lastUpdate">جارٍ التحميل...</span>
   </div>
   <div class="search-bar">
@@ -395,7 +395,7 @@ function setNavActive(tab){
 
 function showTab(tab){
   currentTab=tab;
-  try{sessionStorage.setItem('caesar_admin_last_tab',tab)}catch(_){}
+  try{sessionStorage.setItem('novax_admin_last_tab',tab)}catch(_){}
   setNavActive(tab);
   document.getElementById('notice').innerHTML='';
   if(tab==='dashboard')loadDashboard();
@@ -1026,9 +1026,9 @@ function renderSupportTicket(d){const t=d.ticket||{},u=d.user||{},msgs=d.message
 
 const SUPPORT_TEMPLATES={review:'مرحباً، طلبك قيد المراجعة حاليًا وسيتم إشعارك فور الانتهاء.',proof:'يرجى إرسال رقم العملية أو صورة إثبات التحويل حتى نتمكن من المتابعة.',address:'يرجى التأكد من عنوان أو رقم الاستلام وإرساله مرة أخرى بدقة.',done:'تم حل المشكلة بنجاح. نحن في خدمتك دائمًا.'};
 function applySupportTemplate(key){const el=document.getElementById('support_reply_text');if(el&&SUPPORT_TEMPLATES[key]){el.value=SUPPORT_TEMPLATES[key];el.dispatchEvent(new Event('input'))}}
-function saveSupportDraft(id){try{localStorage.setItem('caesar_support_draft_'+id,val('support_reply_text'))}catch(_){}}
-function restoreSupportDraft(id){setTimeout(()=>{try{const draft=localStorage.getItem('caesar_support_draft_'+id);if(draft)document.getElementById('support_reply_text').value=draft}catch(_){}},0)}
-function clearSupportDraft(id){try{localStorage.removeItem('caesar_support_draft_'+id)}catch(_){}}
+function saveSupportDraft(id){try{localStorage.setItem('novax_support_draft_'+id,val('support_reply_text'))}catch(_){}}
+function restoreSupportDraft(id){setTimeout(()=>{try{const draft=localStorage.getItem('novax_support_draft_'+id);if(draft)document.getElementById('support_reply_text').value=draft}catch(_){}},0)}
+function clearSupportDraft(id){try{localStorage.removeItem('novax_support_draft_'+id)}catch(_){}}
 function sendSupportReply(id){const msg=val('support_reply_text');if(!msg.trim()){setNotice('⛔ الرد فارغ','error');return}supportApi({action:'reply',ticket_id:id,message:msg}).then(()=>{clearSupportDraft(id);setNotice('✔️ تم إرسال الرد');loadSupportTicket(id)}).catch(e=>setNotice('⛔ '+e.message,'error'))}
 function closeSupportTicket(id){tg.showConfirm('إغلاق التذكرة؟',ok=>{if(!ok)return;supportApi({action:'close',ticket_id:id}).then(()=>{setNotice('✔️ تم الإغلاق');loadSupport('open')}).catch(e=>setNotice('⛔ '+e.message,'error'))})}
 
@@ -1037,15 +1037,15 @@ async function requestsApi(payload){return apiPost(REQUESTS_API,payload);}
 function typeLabel(t){return t==='deposit_bot'?'📨 إيداع':t==='withdraw_bot'?'📬 سحب':t==='deposit_to_game'?'🕹️ شحن لعبة':t==='withdraw_from_game'?'↩️ سحب لعبة':t||'—'}
 function statusLabel(s){return s==='pending'?'🔸 معلّق':s==='approved'?'✔️ مقبول':s==='rejected'?'⛔ مرفوض':s==='completed'?'🔹 مكتمل':s||'—'}
 
-function loadRequests(){currentTab='requests';setNavActive('requests');try{requestFilter=localStorage.getItem('caesar_request_filter')||requestFilter;requestSort=localStorage.getItem('caesar_request_sort')||requestSort}catch(_){}document.getElementById('content').innerHTML='<div class="loader"><div class="spinner"></div>جارٍ تحميل الطلبات...</div>';requestsApi({action:'list',limit:40}).then(renderRequests).catch(e=>{document.getElementById('content').innerHTML=`<div class="error-box">${e.message}</div>`})}
+function loadRequests(){currentTab='requests';setNavActive('requests');try{requestFilter=localStorage.getItem('novax_request_filter')||requestFilter;requestSort=localStorage.getItem('novax_request_sort')||requestSort}catch(_){}document.getElementById('content').innerHTML='<div class="loader"><div class="spinner"></div>جارٍ تحميل الطلبات...</div>';requestsApi({action:'list',limit:40}).then(renderRequests).catch(e=>{document.getElementById('content').innerHTML=`<div class="error-box">${e.message}</div>`})}
 
 let requestViewData=null;
 let requestFilter='pending';
 let requestSort='oldest';
 function renderRequests(d){requestViewData=d;renderRequestsView()}
 function requestAge(createdAt){const dt=new Date(String(createdAt||'').replace(' ','T'));if(Number.isNaN(dt.getTime()))return '';const mins=Math.max(0,Math.floor((Date.now()-dt.getTime())/60000));if(mins<60)return `${mins} دقيقة`;if(mins<1440)return `${Math.floor(mins/60)} ساعة`;return `${Math.floor(mins/1440)} يوم`}
-function setRequestFilter(filter){requestFilter=filter;try{localStorage.setItem('caesar_request_filter',filter)}catch(_){}renderRequestsView()}
-function setRequestSort(sort){requestSort=sort;try{localStorage.setItem('caesar_request_sort',sort)}catch(_){}renderRequestsView()}
+function setRequestFilter(filter){requestFilter=filter;try{localStorage.setItem('novax_request_filter',filter)}catch(_){}renderRequestsView()}
+function setRequestSort(sort){requestSort=sort;try{localStorage.setItem('novax_request_sort',sort)}catch(_){}renderRequestsView()}
 function renderRequestsView(){
   const d=requestViewData||{};const sm=d.summary||{};const pending=d.pending||[];const recent=d.recent||[];
   let items=requestFilter==='pending'?[...pending]:[...pending,...recent.filter(r=>!pending.some(p=>p.id===r.id))];
@@ -1150,8 +1150,8 @@ async function contestsApi(payload){return apiPost(CONTESTS_API,payload);}
 async function loadContests(status='all'){currentTab='contests';setNavActive('more');document.getElementById('content').innerHTML='<div class="loader"><div class="spinner"></div>جارٍ تحميل المسابقات...</div>';try{const d=await contestsApi({action:'list',status});renderContestsList(d,status);}catch(e){document.getElementById('content').innerHTML=`<div class="error-box">${e.message}</div>`}}
 
 function renderContestsList(d,status='all'){const contests=d.contests||[];document.getElementById('content').innerHTML=`
-<div class="card"><div class="card-title">✨ مسابقات Mega</div><div class="btn-row-3"><button class="btn outline" onclick="loadContests('open')">🔹 المفتوحة</button><button class="btn outline" onclick="loadContests('closed')">🔐 المغلقة</button><button class="btn outline" onclick="loadContests('all')">🗒️ الكل</button></div></div>
-<div class="card"><div class="card-title">⊕ إنشاء مسابقة</div><div class="field"><label>العنوان</label><input id="contest_title" placeholder="مثال: انشر البوت واربح"></div><div class="field"><label>الوصف</label><textarea id="contest_description" style="direction:rtl;text-align:right"></textarea></div><div class="field"><label>النوع</label><select id="contest_type"><option value="first_approved">أول المقبولين</option><option value="manual_review">مراجعة يدوية</option><option value="random_draw">سحب عشوائي</option></select></div><div class="field"><label>نوع الجائزة</label><select id="contest_reward_type"><option value="bonus_code">كود بونص للعب</option><option value="cash_code">كود كاش قابل للسحب</option></select><div class="hint">كود البونص يبدأ MEGA-BONUS، وكود الكاش يبدأ MEGA-CASH</div></div><div class="field"><label>قيمة الجائزة SYP</label><input id="contest_reward_amount" inputmode="numeric" value="0"></div><div class="field"><label>عدد الفائزين</label><input id="contest_winners_limit" inputmode="numeric" value="1"></div><div class="field"><label>يتطلب إثبات؟</label><select id="contest_requires_proof"><option value="true">نعم</option><option value="false">لا</option></select></div><button class="btn green" onclick="createContest()">✔️ إنشاء</button></div>
+<div class="card"><div class="card-title">✨ مسابقات Nova-x</div><div class="btn-row-3"><button class="btn outline" onclick="loadContests('open')">🔹 المفتوحة</button><button class="btn outline" onclick="loadContests('closed')">🔐 المغلقة</button><button class="btn outline" onclick="loadContests('all')">🗒️ الكل</button></div></div>
+<div class="card"><div class="card-title">⊕ إنشاء مسابقة</div><div class="field"><label>العنوان</label><input id="contest_title" placeholder="مثال: انشر البوت واربح"></div><div class="field"><label>الوصف</label><textarea id="contest_description" style="direction:rtl;text-align:right"></textarea></div><div class="field"><label>النوع</label><select id="contest_type"><option value="first_approved">أول المقبولين</option><option value="manual_review">مراجعة يدوية</option><option value="random_draw">سحب عشوائي</option></select></div><div class="field"><label>نوع الجائزة</label><select id="contest_reward_type"><option value="bonus_code">كود بونص للعب</option><option value="cash_code">كود كاش قابل للسحب</option></select><div class="hint">كود البونص يبدأ NOVAX-BONUS، وكود الكاش يبدأ NOVAX-CASH</div></div><div class="field"><label>قيمة الجائزة SYP</label><input id="contest_reward_amount" inputmode="numeric" value="0"></div><div class="field"><label>عدد الفائزين</label><input id="contest_winners_limit" inputmode="numeric" value="1"></div><div class="field"><label>يتطلب إثبات؟</label><select id="contest_requires_proof"><option value="true">نعم</option><option value="false">لا</option></select></div><button class="btn green" onclick="createContest()">✔️ إنشاء</button></div>
 <div class="card"><div class="card-title">🗒️ المسابقات (${contests.length})</div>${contests.map(c=>`<div class="pending-item" style="border-right-color:${c.status==='open'?'var(--green)':'var(--red)'}"><b>#${c.id} ${c.title}</b><br>🏅 ${c.reward_type} | 🪙 ${fmt(c.reward_amount)} SYP | 🧑‍🤝‍🧑 ${fmt(c.winners_limit)}<br>${c.status==='open'?'🔹 مفتوحة':'🔐 مغلقة'}<button class="btn outline" onclick="loadContestDetail(${c.id})">◉</button></div>`).join('')||'<div class="empty">لا توجد مسابقات</div>'}</div>
 <button class="btn outline" onclick="showTab('more')">↩️ رجوع</button>`;}
 
@@ -1260,7 +1260,7 @@ function renderFeatures(d){
         <div class="card-title">🛠️ حدود الطبقات والمكافآت</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
           ${vipTiers.map((t,i)=>{
-            const names=['🏵️ مواطن','🎖️ فارس','🏆 نبيل','✨ Mega'];
+            const names=['🏵️ مواطن','🎖️ فارس','🏆 نبيل','✨ Nova-x'];
             return `<div style="background:rgba(255,255,255,0.03);border-radius:10px;padding:10px">
               <div style="font-size:13px;font-weight:900;margin-bottom:8px">${names[i]||'طبقة '+i}</div>
               <div class="field" style="margin:0"><label style="font-size:10px">حد الإيداع (ل.س)</label><input id="vip_${i}_thresh" inputmode="numeric" value="${t[0]}" style="padding:8px;font-size:13px"></div>
@@ -1459,7 +1459,7 @@ async function stopFlash(id){
 
 // ===== بدء التشغيل =====
 let initialAdminTab='dashboard';
-try{const saved=sessionStorage.getItem('caesar_admin_last_tab');if(['dashboard','requests','support','users','more','control','campaigns'].includes(saved))initialAdminTab=saved}catch(_){}
+try{const saved=sessionStorage.getItem('novax_admin_last_tab');if(['dashboard','requests','support','users','more','control','campaigns'].includes(saved))initialAdminTab=saved}catch(_){}
 showTab(initialAdminTab);
 </script>
 

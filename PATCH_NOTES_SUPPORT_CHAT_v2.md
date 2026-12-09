@@ -1,4 +1,4 @@
-# Caesar_Bot - Support Chat v2 + Contact Us Fix
+# Nova-x_Bot - Support Chat v2 + Contact Us Fix
 التاريخ: 2026-06-28
 
 ## المشاكل التي تم إصلاحها

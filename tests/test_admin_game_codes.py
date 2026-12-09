@@ -56,7 +56,7 @@ class AdminGameCodeTests(unittest.TestCase):
             result = repository.create_admin_game_code_batch(7, 2, 5000, 3)
 
         self.assertTrue(result["ok"])
-        self.assertEqual(result["codes"], ["MEGA-PLAY-C41-AAA111", "MEGA-PLAY-C41-BBB222"])
+        self.assertEqual(result["codes"], ["NOVAX-PLAY-C41-AAA111", "NOVAX-PLAY-C41-BBB222"])
         self.assertEqual(result["total_uses"], 6)
         self.assertEqual(result["total_budget"], 30_000)
         inserts = [entry for entry in cursor.executed if "INSERT INTO gift_campaign_codes" in entry[0]]
@@ -96,7 +96,7 @@ class AdminGameCodeTests(unittest.TestCase):
         connection = FakeConnection(cursor)
         get_connection, put_connection = self._db_patches(connection)
         with get_connection, put_connection:
-            result = repository.redeem_campaign_code("MEGA-PLAY-C41-AAA111", 123456)
+            result = repository.redeem_campaign_code("NOVAX-PLAY-C41-AAA111", 123456)
 
         self.assertEqual(result["reason"], "daily_limit")
         lock_queries = [sql for sql, params in cursor.executed if "FROM users WHERE telegram_id=%s FOR UPDATE" in sql]
@@ -120,7 +120,7 @@ class AdminGameCodeTests(unittest.TestCase):
         connection = FakeConnection(cursor)
         get_connection, put_connection = self._db_patches(connection)
         with get_connection, put_connection:
-            result = repository.redeem_campaign_code("MEGA-PLAY-C41-AAA111", "123456")
+            result = repository.redeem_campaign_code("NOVAX-PLAY-C41-AAA111", "123456")
 
         self.assertTrue(result["ok"])
         self.assertEqual(result["amount"], 5000)

@@ -174,7 +174,7 @@ def get_rejection_reason_keyboard(prefix: str, tx_id: int):
             premium_button(text="بيانات ناقصة", callback_data=f"{prefix}|missing_data|{tx_id}")
         ],
         [premium_button(text="✍️ سبب مخصص", callback_data=f"{prefix}|custom|{tx_id}")],
-        [premium_button(text="↩️ إلغاء", callback_data="caesar_control_panel")]
+        [premium_button(text="↩️ إلغاء", callback_data="novax_control_panel")]
     ])
 
 
@@ -232,7 +232,7 @@ def get_admin_keyboard():
     deposits_open = bool(gates.get('deposits_enabled', True) and gates.get('game_transfers_enabled', True))
     deposit_toggle_label = "⛔ إيقاف إيداعات البوت وiChancy" if deposits_open else "✅ تفعيل إيداعات البوت وiChancy"
     keyboard = [
-        [premium_button(text="✨ لوحة التحكم الرئيسية", callback_data="caesar_control_panel")],
+        [premium_button(text="✨ لوحة التحكم الرئيسية", callback_data="novax_control_panel")],
         [
             premium_button(text="🧪 فحص النظام والمحاكاة", callback_data="adm_system_probe"),
             premium_button(text="🔁 تصفير حسابي التجريبي", callback_data="adm_reset_my_test_balance")
@@ -257,7 +257,7 @@ def get_admin_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def get_admin_dashboard_keyboard(refresh_callback="caesar_control_panel"):
+def get_admin_dashboard_keyboard(refresh_callback="novax_control_panel"):
     base_url = getattr(settings, 'PUBLIC_APP_URL', getattr(settings, 'RENDER_EXTERNAL_URL', 'https://ichancy100.onrender.com')).rstrip('/')
     webapp_url = f"{base_url}/dashboard?v=admin-campaigns-v9-20260716"
     from aiogram.types import WebAppInfo
@@ -485,8 +485,8 @@ async def _gather_dashboard_stats():
     }
 
 
-@router.callback_query(F.data == "caesar_control_panel")
-async def caesar_control_panel(callback: CallbackQuery):
+@router.callback_query(F.data == "novax_control_panel")
+async def novax_control_panel(callback: CallbackQuery):
     if not await ensure_admin_callback(callback):
         return
     s = await _gather_dashboard_stats()
@@ -495,7 +495,7 @@ async def caesar_control_panel(callback: CallbackQuery):
         s['pending'], s['recent'], s['total_users'], s['new_users'],
         s['today_tx'], s['approved_volume']
     )
-    keyboard = get_admin_dashboard_keyboard(refresh_callback="caesar_control_panel")
+    keyboard = get_admin_dashboard_keyboard(refresh_callback="novax_control_panel")
     # 🌟 إضافة زر توزيع الكاش باك الأسبوعي
     keyboard.inline_keyboard.append([premium_button(text="💳 توزيع الكاش باك الأسبوعي", callback_data="adm_trigger_cashback")])
     await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
@@ -544,7 +544,7 @@ async def adm_toggle_all_deposits_callback(callback: CallbackQuery):
     await callback.message.answer(
         status_text,
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [premium_button(text="↩️ لوحة الأدمن", callback_data="caesar_control_panel")]
+            [premium_button(text="↩️ لوحة الأدمن", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML",
     )
@@ -695,7 +695,7 @@ async def adm_system_probe_callback(callback: CallbackQuery):
     )
     await safe_edit_text(callback.message, report, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
         [premium_button(text="🔁 إعادة الفحص الآن", callback_data="adm_system_probe")],
-        [premium_button(text="↩️ عودة للوحة التحكم", callback_data="caesar_control_panel")]
+        [premium_button(text="↩️ عودة للوحة التحكم", callback_data="novax_control_panel")]
     ]), parse_mode="HTML")
 
 
@@ -717,7 +717,7 @@ async def adm_reset_my_test_balance_callback(callback: CallbackQuery):
         if hasattr(DatabaseManager, 'invalidate_settings_cache'):
             await asyncio.to_thread(DatabaseManager.invalidate_settings_cache)
         await safe_answer_callback(callback, "✔️ تم تصفير حسابك الاختباري وتنظيف المعاملات التجريبية بنجاح!", show_alert=True)
-        await caesar_control_panel(callback)
+        await novax_control_panel(callback)
     except Exception as e:
         logger.error(f"Reset test balance error: {e}")
         await safe_answer_callback(callback, "⛔ تعذر تصفير الرصيد الاختباري", show_alert=True)
@@ -734,7 +734,7 @@ async def adm_reset_all_db_confirm(callback: CallbackQuery):
         "🛡️ <i>سيتم الاحتفاظ بحسابات وأسماء المستخدمين وربطهم بـ iChancy كما هي بأمان تام، مع إعادة كل الأرصدة والبيانات إلى الصفر!</i>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="🚧 نعم، انتقل للتأكيد النهائي", callback_data="adm_reset_all_db_step2")],
-            [premium_button(text="⛔ إلغاء وعودة", callback_data="caesar_control_panel")]
+            [premium_button(text="⛔ إلغاء وعودة", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML"
     )
@@ -752,7 +752,7 @@ async def adm_reset_all_db_confirm_step2(callback: CallbackQuery):
         "هل تنفذ أمر التصفير الشامل الآن؟",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="💫 تنفيذ التصفير الشامل الآن (EXECUTE)", callback_data="adm_reset_all_db_confirmed")],
-            [premium_button(text="⛔ تراجع وإلغاء", callback_data="caesar_control_panel")]
+            [premium_button(text="⛔ تراجع وإلغاء", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML"
     )
@@ -808,7 +808,7 @@ async def adm_reset_all_db_execute(callback: CallbackQuery):
             "🛡️ تم الاحتفاظ بحسابات وأسماء المستخدمين وربطهم بـ iChancy كما هي بأمان.\n\n"
             "<i>النظام الآن مصَفّر بالكامل وجاهز للانطلاق الفعلي بعد انتهاء المرحلة التجريبية!</i>",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [premium_button(text="🏡 عودة للوحة التحكم الرئيسية", callback_data="caesar_control_panel")]
+                [premium_button(text="🏡 عودة للوحة التحكم الرئيسية", callback_data="novax_control_panel")]
             ]),
             parse_mode="HTML"
         )
@@ -831,7 +831,7 @@ async def reset_db_cmd(message: Message):
         "اضغط للمتابعة، أو اختر الإلغاء للعودة دون تغيير البيانات:",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="🧹 نعم، صَفّر كل الأرصدة والتاريخ الآن", callback_data="adm_reset_all_db")],
-            [premium_button(text="⛔ إلغاء وعودة", callback_data="caesar_control_panel")]
+            [premium_button(text="⛔ إلغاء وعودة", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML"
     )
@@ -2406,7 +2406,7 @@ async def back_to_admin_main_callback(callback: CallbackQuery, state: FSMContext
     if not await ensure_admin_callback(callback):
         return
     await state.clear()
-    await caesar_control_panel(callback)
+    await novax_control_panel(callback)
 
 
 @router.callback_query(F.data == "edit_rate_game")
@@ -2570,7 +2570,7 @@ def _backup_menu_keyboard(enabled=False):
     ]
     if enabled:
         rows.append([premium_button(text="⛔ إيقاف الجدولة", callback_data="adm_backup_schedule_disable")])
-    rows.append([premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")])
+    rows.append([premium_button(text="↩️ لوحة التحكم", callback_data="novax_control_panel")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -2691,7 +2691,7 @@ async def adm_referrals_toggle_callback(callback: CallbackQuery):
             text="🔻 إيقاف الإحالات" if enabled else "🔹 تفعيل الإحالات",
             callback_data="adm_referrals_disable" if enabled else "adm_referrals_enable"
         )],
-        [premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")]
+        [premium_button(text="↩️ لوحة التحكم", callback_data="novax_control_panel")]
     ])
     await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
     await safe_answer_callback(callback)
@@ -2738,7 +2738,7 @@ def wheel_admin_keyboard():
         [premium_button(text="➕ إضافة هدية جديدة", callback_data="adm_wheel_add")],
         [premium_button(text="📋 الجوائز الحالية", callback_data="adm_wheel_prizes"), premium_button(text="📜 سجل النتائج", callback_data="adm_wheel_history")],
         [premium_button(text="🎁 إهداء لفات لمستخدم", callback_data="adm_wheel_gift")],
-        [premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")],
+        [premium_button(text="↩️ لوحة التحكم", callback_data="novax_control_panel")],
     ])
 
 
@@ -2989,7 +2989,7 @@ def get_bonus_menu_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [premium_button(text="⊕ إنشاء عرض بونص", callback_data="bonus_create")],
         [premium_button(text="🗒️ العروض الحالية", callback_data="bonus_list")],
-        [premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")]
+        [premium_button(text="↩️ لوحة التحكم", callback_data="novax_control_panel")]
     ])
 
 
@@ -3216,13 +3216,13 @@ async def adm_create_bot_gift_callback(callback: CallbackQuery, state: FSMContex
         callback.message,
         "🎟️ <b>إنشاء كود هدية من المشرف</b>\n\n"
         "اختر نوع الكود الذي تريد إنشاءه:\n\n"
-        "🧧 <b>كود بونص:</b> يبدأ بـ <code>MEGA-BONUS-</code> ويضاف إلى رصيد مكافآت اللعب.\n"
-        "💳 <b>كود كاش:</b> يبدأ بـ <code>MEGA-CASH-</code> ويضاف إلى رصيد البوت القابل للسحب.\n\n"
+        "🧧 <b>كود بونص:</b> يبدأ بـ <code>NOVAX-BONUS-</code> ويضاف إلى رصيد مكافآت اللعب.\n"
+        "💳 <b>كود كاش:</b> يبدأ بـ <code>NOVAX-CASH-</code> ويضاف إلى رصيد البوت القابل للسحب.\n\n"
         "ملاحظة: الكود يستخدم مرة واحدة فقط، ولا يتم خصم قيمته من رصيد الأدمن.",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="🧧 كود بونص للعب", callback_data="adm_bot_gift_type_bonus")],
             [premium_button(text="💳 كود كاش قابل للسحب", callback_data="adm_bot_gift_type_cash")],
-            [premium_button(text="↩️ عودة للوحة الأدمن", callback_data="caesar_control_panel")]
+            [premium_button(text="↩️ عودة للوحة الأدمن", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML"
     )
@@ -3238,7 +3238,7 @@ async def adm_bot_gift_type_callback(callback: CallbackQuery, state: FSMContext)
         await safe_answer_callback(callback, "نوع غير معروف", show_alert=True)
         return
     await state.update_data(bot_gift_type=gift_type)
-    prefix = "MEGA-BONUS-" if gift_type == "bonus" else "MEGA-CASH-"
+    prefix = "NOVAX-BONUS-" if gift_type == "bonus" else "NOVAX-CASH-"
     label = "بونص للعب" if gift_type == "bonus" else "كاش قابل للسحب"
     await safe_edit_text(
         callback.message,
@@ -3274,7 +3274,7 @@ async def process_bot_gift_amount(message: Message, state: FSMContext):
 
     data = await state.get_data()
     gift_type = data.get('bot_gift_type') or 'bonus'
-    prefix = "MEGA-BONUS-" if gift_type == "bonus" else "MEGA-CASH-"
+    prefix = "NOVAX-BONUS-" if gift_type == "bonus" else "NOVAX-CASH-"
     type_label = "بونص للعب" if gift_type == "bonus" else "كاش قابل للسحب"
     code = prefix + ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
 
@@ -3296,7 +3296,7 @@ async def process_bot_gift_amount(message: Message, state: FSMContext):
         result_text,
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="🎟️ إنشاء كود آخر", callback_data="adm_create_bot_gift")],
-            [premium_button(text="🏡 لوحة التحكم", callback_data="caesar_control_panel")]
+            [premium_button(text="🏡 لوحة التحكم", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML"
     )
@@ -3442,7 +3442,7 @@ async def admin_game_codes_confirm_callback(callback: CallbackQuery, state: FSMC
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [premium_button(text="📊 متابعة حالة الأكواد", callback_data="adm_game_codes_status")],
                 [premium_button(text="🎟️ إنشاء دفعة أخرى", callback_data="adm_game_codes_create")],
-                [premium_button(text="🏡 لوحة التحكم", callback_data="caesar_control_panel")],
+                [premium_button(text="🏡 لوحة التحكم", callback_data="novax_control_panel")],
             ]),
             parse_mode="HTML",
         )
@@ -3474,7 +3474,7 @@ def _admin_game_code_batch_keyboard(batches):
         batch_id = int(batch['id'])
         label = f"دفعة #{batch_id} · {batch['used_code_count']}/{batch['code_count']} أكواد · {batch['redeemed_count']} استخدام"
         rows.append([premium_button(text=label[:60], callback_data=f"adm_game_codes_batch_{batch_id}_0")])
-    rows.append([premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")])
+    rows.append([premium_button(text="↩️ لوحة التحكم", callback_data="novax_control_panel")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -3567,14 +3567,14 @@ def _broadcast_setup_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [premium_button(text=label, callback_data=f"adm_bc_type_{key}")]
         for key, label in _BROADCAST_TYPES.items()
-    ] + [[premium_button(text="↩️ إلغاء", callback_data="caesar_control_panel")]])
+    ] + [[premium_button(text="↩️ إلغاء", callback_data="novax_control_panel")]])
 
 
 def _broadcast_audience_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [premium_button(text=label, callback_data=f"adm_bc_audience_{key}")]
         for key, label in _BROADCAST_AUDIENCES.items()
-    ] + [[premium_button(text="↩️ إلغاء", callback_data="caesar_control_panel")]])
+    ] + [[premium_button(text="↩️ إلغاء", callback_data="novax_control_panel")]])
 
 
 def _broadcast_review_keyboard():
@@ -3583,7 +3583,7 @@ def _broadcast_review_keyboard():
          premium_button(text="🧪 إرسال تجربة لنفسي", callback_data="adm_bc_test")],
         [premium_button(text="🛫 تأكيد الإرسال", callback_data="adm_bc_send")],
         [premium_button(text="✏️ تعديل الرسالة", callback_data="adm_broadcast"),
-         premium_button(text="⛔ إلغاء", callback_data="caesar_control_panel")],
+         premium_button(text="⛔ إلغاء", callback_data="novax_control_panel")],
     ])
 
 
@@ -3737,7 +3737,7 @@ async def admin_broadcast_action_callback(callback: CallbackQuery, state: FSMCon
         f"• المستهدفون: <code>{total:,}</code>\n"
         f"• تم الإرسال: <code>{sent:,}</code>\n"
         f"• تعذّر الإرسال: <code>{failed:,}</code>",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text='🏡 لوحة التحكم', callback_data='caesar_control_panel')]]), parse_mode="HTML")
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[[premium_button(text='🏡 لوحة التحكم', callback_data='novax_control_panel')]]), parse_mode="HTML")
     await safe_answer_callback(callback)
 
 
@@ -3812,7 +3812,7 @@ def _admin_user_keyboard(user):
         [premium_button(text="➕ إضافة رصيد", callback_data=f"admuser_add_{tid}"), premium_button(text="➖ حذف رصيد", callback_data=f"admuser_remove_{tid}")],
         [premium_button(text="📨 إرسال رسالة", callback_data=f"admuser_msg_{tid}"), premium_button(text="🧾 سجل العمليات", callback_data=f"admuser_history_{tid}")],
         [premium_button(text="⛔ حظر المستخدم" if not banned else "✅ فك الحظر", callback_data=f"admuser_{'ban' if not banned else 'unban'}_{tid}"), premium_button(text="🔄 تحديث الملف", callback_data=f"admuser_view_{tid}")],
-        [premium_button(text="🔍 بحث عن مستخدم آخر", callback_data="adm_users_menu"), premium_button(text="🏡 لوحة التحكم", callback_data="caesar_control_panel")],
+        [premium_button(text="🔍 بحث عن مستخدم آخر", callback_data="adm_users_menu"), premium_button(text="🏡 لوحة التحكم", callback_data="novax_control_panel")],
     ])
 
 
@@ -4040,7 +4040,7 @@ async def process_set_balance(message: Message, state: FSMContext):
         f"🔷 <b>الرصيد الجديد:</b> <code>{new_balance:,} SYP</code>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
             [premium_button(text="🔍 بحث عن مستخدم آخر", callback_data="adm_users_menu")],
-            [premium_button(text="🏡 لوحة التحكم", callback_data="caesar_control_panel")]
+            [premium_button(text="🏡 لوحة التحكم", callback_data="novax_control_panel")]
         ]),
         parse_mode="HTML"
     )
@@ -4056,7 +4056,7 @@ async def adm_close_panel_callback(callback: CallbackQuery):
 
 
 # ================================================================
-# ✨ مسابقات Mega - أزرار القبول/الرفض من القناة
+# ✨ مسابقات Nova-x - أزرار القبول/الرفض من القناة
 # ================================================================
 
 def get_contest_rejection_reason_keyboard(entry_id: int):
@@ -4071,7 +4071,7 @@ def get_contest_rejection_reason_keyboard(entry_id: int):
             premium_button(text="🖋️ محتوى غير مرتبط", callback_data=f"contest_reject_reason|irrelevant|{entry_id}")
         ],
         [premium_button(text="✍️ سبب مخصص (من المحادثة)", callback_data=f"contest_reject_reason|custom|{entry_id}")],
-        [premium_button(text="↩️ إلغاء", callback_data="caesar_control_panel")]
+        [premium_button(text="↩️ إلغاء", callback_data="novax_control_panel")]
     ])
 
 def map_contest_rejection_reason(reason_code: str) -> str:
@@ -4372,7 +4372,7 @@ def _lb_menu_keyboard():
             premium_button(text="🏅 تسوية الأسبوع الآن", callback_data="adm_lb_settle_now"),
         ],
         [premium_button(text="📃 آخر النتائج", callback_data="adm_lb_history")],
-        [premium_button(text="↩️ لوحة التحكم", callback_data="caesar_control_panel")],
+        [premium_button(text="↩️ لوحة التحكم", callback_data="novax_control_panel")],
     ])
 
 
